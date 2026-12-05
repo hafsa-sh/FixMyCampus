@@ -1,14 +1,14 @@
 import {
-    Pressable,
-    ScrollView,
-    StyleSheet,
-    Text,
-    View,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
 } from "react-native";
 
 import {
-    useLocalSearchParams,
-    useRouter,
+  useLocalSearchParams,
+  useRouter,
 } from "expo-router";
 
 import { SymbolView } from "expo-symbols";
@@ -16,6 +16,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { COLORS } from "../../../constants/colors";
 import { complaints } from "../../../data/complaints";
+import { students } from "../../../data/students";
 
 import CustomButton from "../../../components/CustomButton";
 import StatusBadge from "../../../components/StatusBadge";
@@ -61,10 +62,26 @@ export default function AdminComplaintDetails() {
     complaint.status
   );
 
+  // Find student who reported the complaint
+
+  const reportedBy = students.find(
+    (item) => item.id === complaint.studentId
+  );
+
+  // Complaint and student information
+
   const details = [
     {
       label: "Reported By",
-      value: `Student ID: ${complaint.studentId}`,
+      value: reportedBy?.name || "Unknown Student",
+    },
+    {
+      label: "Student ID",
+      value: complaint.studentId,
+    },
+    {
+      label: "Roll Number",
+      value: reportedBy?.rollNo || "Not Available",
     },
     {
       label: "Category",
