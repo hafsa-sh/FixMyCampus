@@ -1,56 +1,263 @@
-# Welcome to your Expo app 👋
+# FixMyCampus — Campus Issue Reporter
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+FixMyCampus is a mobile application designed to simplify campus maintenance issue reporting and management. It provides a centralized platform where authorized students can report campus issues, view existing complaints, track complaint status, and provide feedback.
 
-## Get started
+The application also provides an administrative interface for managing complaints, registering authorized students, and monitoring campus maintenance activities.
 
-1. Install dependencies
+## Project Objectives
 
-   ```bash
-   npm install
-   ```
+- Simplify campus issue reporting.
+- Improve communication between students and campus administration.
+- Reduce duplicate complaint submissions.
+- Provide transparent complaint status tracking.
+- Organize student and complaint information.
+- Improve campus maintenance management.
 
-2. Start the app
+## User Roles
 
-   ```bash
-   npx expo start
-   ```
+### Student
 
-In the output, you'll find options to open the app in a
+- Login using authorized credentials.
+- View personal complaint statistics.
+- Report campus maintenance issues.
+- View and search existing complaints.
+- Flag similar campus issues.
+- Track personal complaints.
+- View complaint details and status progress.
+- Provide feedback on resolved complaints.
+- View profile information and logout.
 
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
+### Administrator
 
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
+- Access the administrative dashboard.
+- View overall complaint statistics.
+- Search and filter campus complaints.
+- View detailed complaint and reporter information.
+- Preview complaint status updates.
+- Record maintenance staff information and remarks.
+- Verify maintenance responses.
+- View and search registered students.
+- Access the student registration form.
+- View student details and complaint history.
+- View administrator profile and permissions.
+- Logout securely from the current session.
 
-## Get a fresh project
+## Technologies Used
 
-When you're ready, run:
+| Technology | Purpose |
+|---|---|
+| React Native | Mobile application development |
+| Expo | Development and testing environment |
+| Expo Router | File-based navigation |
+| JavaScript | Application logic |
+| React Context API | Authentication state management |
+| React Hooks | State management and user interaction |
+| StyleSheet | UI styling |
+| Expo Symbols | Application icons |
+| Git & GitHub | Version control |
 
-```bash
-npm run reset-project
+## Application Screens
+
+### Authentication Module
+
+1. Welcome Screen
+2. Login Screen
+
+### Student Module
+
+3. Student Home
+4. Report Issue
+5. Existing Reports
+6. My Complaints
+7. Complaint Details
+8. Feedback
+9. Student Profile
+
+### Administrator Module
+
+10. Admin Dashboard
+11. Manage Complaints
+12. Complaint Details
+13. Update Complaint Status
+14. Manage Students
+15. Register Student
+16. Student Details
+17. Admin Profile
+
+## Project Structure
+
+```text
+FixMyCampus/
+├── assets/
+│   └── images/
+├── src/
+│   ├── app/
+│   │   ├── index.js
+│   │   ├── _layout.js
+│   │   ├── (auth)/
+│   │   │   └── login.js
+│   │   ├── student/
+│   │   │   ├── _layout.js
+│   │   │   ├── (tabs)/
+│   │   │   │   ├── _layout.js
+│   │   │   │   ├── home.js
+│   │   │   │   ├── report.js
+│   │   │   │   ├── existing.js
+│   │   │   │   ├── complaints.js
+│   │   │   │   └── profile.js
+│   │   │   ├── complaint/
+│   │   │   │   └── [id].js
+│   │   │   └── feedback.js
+│   │   └── admin/
+│   │       ├── _layout.js
+│   │       ├── (tabs)/
+│   │       │   ├── _layout.js
+│   │       │   ├── dashboard.js
+│   │       │   ├── complaints.js
+│   │       │   ├── students.js
+│   │       │   └── profile.js
+│   │       ├── complaint/
+│   │       │   └── [id].js
+│   │       ├── student-details/
+│   │       │   └── [id].js
+│   │       ├── register-student.js
+│   │       └── update-status.js
+│   ├── components/
+│   │   ├── ComplaintCard.js
+│   │   ├── CustomButton.js
+│   │   ├── CustomInput.js
+│   │   ├── StatsCard.js
+│   │   ├── StatusBadge.js
+│   │   └── StudentCard.js
+│   ├── constants/
+│   │   └── colors.js
+│   ├── context/
+│   │   └── AuthContext.js
+│   └── data/
+│       ├── complaints.js
+│       ├── students.js
+│       └── users.js
+├── app.json
+├── package.json
+└── README.md
 ```
 
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
+## Installation and Setup
 
-### Other setup steps
+### Prerequisites
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+- Node.js
+- npm
+- Git
+- Expo Go or an Android emulator
 
-## Learn more
+### 1. Clone the repository
 
-To learn more about developing your project with Expo, look at the following resources:
+```bash
+git clone https://github.com/hafsa-sh/FixMyCampus.git
+```
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+### 2. Navigate to the project directory
 
-## Join the community
+```bash
+cd FixMyCampus
+```
 
-Join our community of developers creating universal apps.
+### 3. Install dependencies
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+```bash
+npm install
+```
+
+### 4. Start the application
+
+```bash
+npx expo start
+```
+
+Scan the generated QR code using Expo Go on a compatible mobile device, or run the application using an Android emulator.
+
+## Demo Login Credentials
+
+The current version uses predefined dummy accounts for demonstration purposes.
+
+| Role | Email | Password |
+|---|---|---|
+| Student | student@campus.edu | student123 |
+| Administrator | admin@campus.edu | admin123 |
+
+## Complaint Status Workflow
+
+```text
+Pending → In Progress → Resolved
+```
+
+- **Pending:** The complaint has been reported and is awaiting administrative action.
+- **In Progress:** The complaint is being addressed.
+- **Resolved:** The reported issue has been resolved.
+
+The administrator can review maintenance information and preview status updates. Verification is required in the status update form before marking a complaint as resolved.
+
+## Key Implementation Features
+
+- File-based navigation using Expo Router.
+- Separate student and administrator interfaces.
+- Role-based client-side route protection.
+- Reusable UI components.
+- Centralized color theme.
+- Dynamic route parameters.
+- Search and status-based filtering.
+- Form validation.
+- Conditional rendering.
+- Authentication state management using Context API.
+- Safe area and keyboard handling.
+- Organized dummy data.
+
+## Current Deliverable
+
+### Deliverable 1 — UI Implementation and Navigation
+
+The current deliverable focuses on application design, screen implementation, navigation, and basic user interactions.
+
+All 17 planned screens have been implemented using local dummy data. Authentication, navigation, search, filtering, and form validation are available for demonstration.
+
+Complaint submission, student registration, feedback submission, and complaint status updates currently demonstrate their respective workflows without permanent database storage.
+
+## Future Enhancements
+
+- Backend and database integration.
+- Secure user authentication.
+- Persistent student registration.
+- Dynamic complaint submission and tracking.
+- Automatic generation of unique complaint IDs.
+- Camera integration and photo uploads.
+- Persistent duplicate complaint flagging.
+- Permanent complaint status updates.
+- Feedback storage.
+- Improved server-side authorization and security.
+
+## Application Screenshots
+
+Screenshots of all 17 implemented screens are available in the [screenshots](./screenshots) folder.
+
+## Developer Information
+
+**Name:** Hafsa Shahbaz
+
+**Roll Number:** BSEF24M022
+
+**Degree:** BS Software Engineering
+
+**University:** University of the Punjab
+
+**Course:** Mobile Application Development
+
+## Project Status
+
+Deliverable 1 — UI Implementation and Navigation Completed.
+
+Backend integration and persistent data management are planned for the next development phase.
+
+---
+
+Developed as an academic mobile application project.

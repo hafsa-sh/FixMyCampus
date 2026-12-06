@@ -1,10 +1,10 @@
 import { useState } from "react";
 import {
-    FlatList,
-    Pressable,
-    StyleSheet,
-    Text,
-    View,
+  FlatList,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
 } from "react-native";
 
 import { useRouter } from "expo-router";
@@ -64,11 +64,11 @@ export default function MyComplaints() {
       </View>
 
       <FlatList
+        style={styles.list}
         data={filteredComplaints}
         keyExtractor={(item) => item.id}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.content}
-
         ListHeaderComponent={
           <View>
             <View style={styles.statsRow}>
@@ -120,7 +120,6 @@ export default function MyComplaints() {
             </Text>
           </View>
         }
-
         renderItem={({ item }) => (
           <ComplaintCard
             complaint={item}
@@ -129,7 +128,6 @@ export default function MyComplaints() {
             }
           />
         )}
-
         ListEmptyComponent={
           <View style={styles.emptyBox}>
             <Text style={styles.emptyTitle}>
@@ -157,37 +155,50 @@ export default function MyComplaints() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: COLORS.background,
+    backgroundColor: COLORS.dark,
   },
+
   header: {
     backgroundColor: COLORS.dark,
     padding: 24,
     gap: 8,
   },
+
   title: {
     fontSize: 28,
     fontWeight: "bold",
     color: COLORS.white,
   },
+
   subtitle: {
     fontSize: 14,
     color: "#CBD5E1",
   },
+
+  list: {
+    flex: 1,
+    backgroundColor: COLORS.background,
+  },
+
   content: {
+    flexGrow: 1,
     padding: 16,
     paddingBottom: 25,
   },
+
   statsRow: {
     flexDirection: "row",
     gap: 8,
     marginBottom: 22,
   },
+
   filters: {
     flexDirection: "row",
     flexWrap: "wrap",
     gap: 8,
     marginBottom: 18,
   },
+
   filter: {
     backgroundColor: COLORS.white,
     paddingHorizontal: 12,
@@ -196,23 +207,28 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.border,
   },
+
   activeFilter: {
     backgroundColor: COLORS.secondary,
     borderColor: COLORS.secondary,
   },
+
   filterText: {
     color: COLORS.muted,
     fontSize: 12,
     fontWeight: "500",
   },
+
   activeText: {
     color: COLORS.white,
   },
+
   resultCount: {
     color: COLORS.muted,
     fontSize: 13,
     marginBottom: 15,
   },
+
   emptyBox: {
     backgroundColor: COLORS.white,
     padding: 25,
@@ -220,16 +236,19 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 12,
   },
+
   emptyTitle: {
     fontSize: 18,
     fontWeight: "bold",
     color: COLORS.primary,
   },
+
   emptyText: {
     color: COLORS.muted,
     fontSize: 14,
     textAlign: "center",
   },
+
   reportLink: {
     color: COLORS.secondary,
     fontWeight: "600",

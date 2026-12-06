@@ -1,14 +1,14 @@
 import { useState } from "react";
 import {
-    Alert,
-    KeyboardAvoidingView,
-    Platform,
-    Pressable,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TextInput,
-    View,
+  Alert,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
 } from "react-native";
 
 import { useRouter } from "expo-router";
@@ -80,7 +80,7 @@ export default function ReportIssue() {
       </View>
 
       <KeyboardAvoidingView
-        style={{ flex: 1 }}
+        style={styles.body}
         behavior={Platform.OS === "ios" ? "padding" : "height"}
       >
         <ScrollView
@@ -191,50 +191,65 @@ export default function ReportIssue() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: COLORS.background,
+    backgroundColor: COLORS.dark,
   },
+
   header: {
     backgroundColor: COLORS.dark,
     padding: 24,
     gap: 8,
   },
+
   title: {
     fontSize: 28,
     fontWeight: "bold",
     color: COLORS.white,
   },
+
   subtitle: {
     fontSize: 14,
     color: "#CBD5E1",
   },
+
+  body: {
+    flex: 1,
+    backgroundColor: COLORS.background,
+  },
+
   content: {
+    flexGrow: 1,
     padding: 16,
     paddingBottom: 30,
   },
+
   form: {
     backgroundColor: COLORS.white,
     padding: 18,
     borderRadius: 14,
     elevation: 2,
   },
+
   heading: {
     fontSize: 19,
     fontWeight: "bold",
     color: COLORS.primary,
     marginBottom: 22,
   },
+
   label: {
     fontSize: 14,
     fontWeight: "600",
     color: COLORS.text,
     marginBottom: 8,
   },
+
   categories: {
     flexDirection: "row",
     flexWrap: "wrap",
     gap: 8,
     marginBottom: 20,
   },
+
   category: {
     backgroundColor: COLORS.background,
     borderWidth: 1,
@@ -243,17 +258,21 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     borderRadius: 8,
   },
+
   selectedCategory: {
     backgroundColor: COLORS.secondary,
     borderColor: COLORS.secondary,
   },
+
   categoryText: {
     fontSize: 13,
     color: COLORS.text,
   },
+
   selectedText: {
     color: COLORS.white,
   },
+
   description: {
     borderWidth: 1,
     borderColor: COLORS.border,
@@ -264,6 +283,7 @@ const styles = StyleSheet.create({
     color: COLORS.text,
     marginBottom: 20,
   },
+
   photoBox: {
     borderWidth: 1,
     borderStyle: "dashed",
@@ -275,15 +295,18 @@ const styles = StyleSheet.create({
     gap: 8,
     marginBottom: 22,
   },
+
   photoTitle: {
     fontSize: 16,
     fontWeight: "600",
     color: COLORS.secondary,
   },
+
   photoText: {
     fontSize: 12,
     color: COLORS.muted,
   },
+
   note: {
     color: COLORS.muted,
     fontSize: 12,

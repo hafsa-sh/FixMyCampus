@@ -1,11 +1,11 @@
 import { useState } from "react";
 import {
-    FlatList,
-    Pressable,
-    StyleSheet,
-    Text,
-    TextInput,
-    View,
+  FlatList,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
 } from "react-native";
 
 import { useRouter } from "expo-router";
@@ -58,12 +58,12 @@ export default function ExistingReports() {
       </View>
 
       <FlatList
+        style={styles.list}
         data={filteredComplaints}
         keyExtractor={(item) => item.id}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.content}
-
         ListHeaderComponent={
           <View>
             <View style={styles.infoBox}>
@@ -114,7 +114,6 @@ export default function ExistingReports() {
             </Text>
           </View>
         }
-
         renderItem={({ item }) => (
           <ComplaintCard
             complaint={item}
@@ -123,7 +122,6 @@ export default function ExistingReports() {
             }
           />
         )}
-
         ListEmptyComponent={
           <View style={styles.emptyBox}>
             <Text style={styles.emptyTitle}>
@@ -143,26 +141,37 @@ export default function ExistingReports() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: COLORS.background,
+    backgroundColor: COLORS.dark,
   },
+
   header: {
     backgroundColor: COLORS.dark,
     padding: 24,
     gap: 8,
   },
+
   title: {
     fontSize: 28,
     fontWeight: "bold",
     color: COLORS.white,
   },
+
   subtitle: {
     fontSize: 14,
     color: "#CBD5E1",
   },
+
+  list: {
+    flex: 1,
+    backgroundColor: COLORS.background,
+  },
+
   content: {
+    flexGrow: 1,
     padding: 16,
     paddingBottom: 25,
   },
+
   infoBox: {
     backgroundColor: "#E0F2F1",
     padding: 15,
@@ -171,17 +180,20 @@ const styles = StyleSheet.create({
     borderLeftWidth: 4,
     borderLeftColor: COLORS.secondary,
   },
+
   infoTitle: {
     fontSize: 15,
     fontWeight: "bold",
     color: COLORS.primary,
     marginBottom: 6,
   },
+
   infoText: {
     fontSize: 13,
     color: COLORS.text,
     lineHeight: 20,
   },
+
   searchInput: {
     backgroundColor: COLORS.white,
     borderWidth: 1,
@@ -192,12 +204,14 @@ const styles = StyleSheet.create({
     color: COLORS.text,
     marginBottom: 15,
   },
+
   filters: {
     flexDirection: "row",
     flexWrap: "wrap",
     gap: 8,
     marginBottom: 18,
   },
+
   filter: {
     backgroundColor: COLORS.white,
     paddingHorizontal: 12,
@@ -206,23 +220,28 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.border,
   },
+
   activeFilter: {
     backgroundColor: COLORS.secondary,
     borderColor: COLORS.secondary,
   },
+
   filterText: {
     color: COLORS.muted,
     fontSize: 12,
     fontWeight: "500",
   },
+
   activeText: {
     color: COLORS.white,
   },
+
   resultCount: {
     color: COLORS.muted,
     fontSize: 13,
     marginBottom: 15,
   },
+
   emptyBox: {
     backgroundColor: COLORS.white,
     padding: 30,
@@ -230,11 +249,13 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 10,
   },
+
   emptyTitle: {
     fontSize: 18,
     fontWeight: "bold",
     color: COLORS.primary,
   },
+
   emptyText: {
     color: COLORS.muted,
     fontSize: 14,
