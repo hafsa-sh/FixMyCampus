@@ -32,13 +32,12 @@ export async function createComplaint(complaint) {
       building: complaint.building.trim(),
       location: complaint.location.trim(),
       description: complaint.description.trim(),
+      photo_path: complaint.photoPath ?? null,
     })
     .select()
     .single();
 
-  if (error) {
-    throw error;
-  }
+  if (error) throw error;
 
   return formatComplaint(data);
 }

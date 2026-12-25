@@ -269,6 +269,18 @@ WITH CHECK (
     public.is_student()
     AND student_id = auth.uid()
     AND status = 'Pending'
+    AND (
+        photo_path IS NULL
+        OR (
+            (storage.foldername(photo_path))[1] = auth.uid()::text
+            AND EXISTS (
+                SELECT 1
+                FROM storage.objects AS s
+                WHERE s.bucket_id = 'complaint-photos'
+                  AND s.name = complaints.photo_path
+            )
+        )
+    )
 );
 
 
@@ -469,3 +481,66 @@ TO authenticated;
 
 ALTER PUBLICATION supabase_realtime
 ADD TABLE public.profiles;
+
+
+-- 13. Complaint photo storage
+
+INSERT INTO storage.buckets (
+    id,
+    name,
+    public,
+    file_size_limit,
+    allowed_mime_types
+)
+VALUES (
+    'complaint-photos',
+    'complaint-photos',
+    false,
+    5242880,
+    ARRAY['image/jpeg', 'image/png', 'image/webp']
+);
+
+CREATE POLICY "Active students can upload their own complaint photos"
+ON storage.objects
+FOR INSERT
+TO authenticated
+WITH CHECK (
+    bucket_id = 'complaint-photos'
+    AND public.is_student()
+    AND (storage.foldername(name))[1] = auth.uid()::text
+);
+
+CREATE POLICY "Active users can view complaint photos"
+ON storage.objects
+FOR SELECT
+TO authenticated
+USING (
+    bucket_id = 'complaint-photos'
+    AND (
+        public.is_student()
+        OR public.is_admin()
+    )
+    AND (
+        (storage.foldername(name))[1] = auth.uid()::text
+        OR EXISTS (
+            SELECT 1
+            FROM public.complaints AS c
+            WHERE c.photo_path = storage.objects.name
+        )
+    )
+);
+
+CREATE POLICY "Active students can delete their unused complaint photos"
+ON storage.objects
+FOR DELETE
+TO authenticated
+USING (
+    bucket_id = 'complaint-photos'
+    AND public.is_student()
+    AND (storage.foldername(name))[1] = auth.uid()::text
+    AND NOT EXISTS (
+        SELECT 1
+        FROM public.complaints AS c
+        WHERE c.photo_path = storage.objects.name
+    )
+);

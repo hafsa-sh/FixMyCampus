@@ -2,7 +2,9 @@ import { useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  Image,
   KeyboardAvoidingView,
+  Linking,
   Platform,
   Pressable,
   ScrollView,
@@ -12,6 +14,12 @@ import {
   View,
 } from "react-native";
 
+import {
+  deleteComplaintPhoto,
+  uploadComplaintPhoto,
+} from "../../../services/photoService";
+
+import * as ImagePicker from "expo-image-picker";
 import { useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 import CustomButton from "../../../components/CustomButton";
@@ -29,30 +37,194 @@ const categories = [
   "Other",
 ];
 
+const allowedImageTypes = [
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+];
+
+const MAX_FILE_SIZE = 5 * 1024 * 1024;
+
 export default function ReportIssue() {
   const router = useRouter();
   const { user } = useAuth();
-
+  const [cameraPermission, requestCameraPermission] =
+  ImagePicker.useCameraPermissions();
   const [title, setTitle] = useState("");
   const [category, setCategory] = useState("");
   const [building, setBuilding] = useState("");
   const [location, setLocation] = useState("");
   const [description, setDescription] = useState("");
+  const [photo, setPhoto] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isPickingPhoto, setIsPickingPhoto] = useState(false);
 
   const submittingRef = useRef(false);
+  const pickingRef = useRef(false);
 
   function showAlert(title, message, onConfirm) {
     if (Platform.OS === "web") {
       window.alert(`${title}\n\n${message}`);
       onConfirm?.();
     } else {
-      Alert.alert(title, message, [
-        {
-          text: "OK",
-          onPress: onConfirm,
-        },
-      ], { cancelable: false });
+      Alert.alert(
+        title,
+        message,
+        [
+          {
+            text: "OK",
+            onPress: onConfirm,
+          },
+        ],
+        { cancelable: false }
+      );
+    }
+  }
+
+  function handleSelectedPhoto(result) {
+    if (result.canceled || !result.assets?.length) {
+      return;
+    }
+
+    const selectedPhoto = result.assets[0];
+
+    if (!selectedPhoto.uri) {
+      showAlert(
+        "Invalid Photo",
+        "Unable to read the selected photo."
+      );
+      return;
+    }
+
+    if (!allowedImageTypes.includes(selectedPhoto.mimeType)) {
+      showAlert(
+        "Unsupported Format",
+        "Please select a JPEG, PNG or WebP image."
+      );
+      return;
+    }
+
+    if (selectedPhoto.fileSize > MAX_FILE_SIZE) {
+      showAlert(
+        "Photo Too Large",
+        "Photo size must not exceed 5 MB."
+      );
+      return;
+    }
+
+    setPhoto(selectedPhoto);
+  }
+
+async function handleCamera() {
+  if (submittingRef.current || pickingRef.current) {
+    return;
+  }
+
+  if (Platform.OS === "web") {
+    showAlert(
+      "Camera Unavailable",
+      "Please use the gallery option on web."
+    );
+    return;
+  }
+
+  pickingRef.current = true;
+  setIsPickingPhoto(true);
+
+  try {
+    let permission =
+      await ImagePicker.getCameraPermissionsAsync();
+
+    if (!permission.granted && permission.canAskAgain) {
+      permission = await requestCameraPermission();
+    }
+
+    if (!permission.granted) {
+      if (!permission.canAskAgain) {
+        Alert.alert(
+          "Camera Permission Required",
+          "Please enable camera access in your device settings.",
+          [
+            {
+              text: "Cancel",
+              style: "cancel",
+            },
+            {
+              text: "Open Settings",
+              onPress: async () => {
+                try {
+                  await Linking.openSettings();
+                } catch {
+                  showAlert(
+                    "Settings Error",
+                    "Please open your device settings manually."
+                  );
+                }
+              },
+            },
+          ]
+        );
+      } else {
+        showAlert(
+          "Permission Required",
+          "Camera permission is required to capture a photo."
+        );
+      }
+
+      return;
+    }
+
+    const result = await ImagePicker.launchCameraAsync({
+      mediaTypes: ["images"],
+      allowsEditing: false,
+      quality: 0.7,
+    });
+
+    handleSelectedPhoto(result);
+  } catch (error) {
+    console.error("Camera error:", error.message);
+
+    showAlert(
+      "Camera Error",
+      "Unable to open the camera. Please try again."
+    );
+  } finally {
+    pickingRef.current = false;
+    setIsPickingPhoto(false);
+  }
+}
+
+
+
+
+  async function handleGallery() {
+    if (submittingRef.current || pickingRef.current) {
+      return;
+    }
+
+    pickingRef.current = true;
+    setIsPickingPhoto(true);
+
+    try {
+      const result =
+        await ImagePicker.launchImageLibraryAsync({
+          mediaTypes: ["images"],
+          allowsEditing: false,
+          allowsMultipleSelection: false,
+          quality: 0.7,
+        });
+
+      handleSelectedPhoto(result);
+    } catch (error) {
+      console.error("Gallery error:", error.message);
+
+      showAlert(
+        "Gallery Error",
+        "Unable to select a photo. Please try again."
+      );
+    } finally {
+      pickingRef.current = false;
+      setIsPickingPhoto(false);
     }
   }
 
@@ -62,71 +234,104 @@ export default function ReportIssue() {
     setBuilding("");
     setLocation("");
     setDescription("");
+    setPhoto(null);
   }
 
   async function handleSubmit() {
-    if (submittingRef.current) {
-      return;
-    }
-
-    if (
-      !title.trim() ||
-      !category ||
-      !building.trim() ||
-      !location.trim() ||
-      !description.trim()
-    ) {
-      showAlert(
-        "Required Fields",
-        "Please fill all required fields."
-      );
-      return;
-    }
-
-    if (
-      !user?.id ||
-      user.role !== "student" ||
-      user.status !== "Active"
-    ) {
-      showAlert(
-        "Access Denied",
-        "Only authorized active students can submit complaints."
-      );
-      return;
-    }
-
-    submittingRef.current = true;
-    setIsSubmitting(true);
-
-    try {
-      const complaint = await createComplaint({
-        studentId: user.id,
-        title,
-        category,
-        building,
-        location,
-        description,
-      });
-
-      resetForm();
-
-      showAlert(
-        "Complaint Submitted",
-        `Your complaint has been submitted successfully.\n\nComplaint ID: ${complaint.complaintNo}\nStatus: ${complaint.status}`,
-        () => router.navigate("/student/complaints")
-      );
-    } catch (error) {
-      console.error("Complaint submission failed:", error.message);
-
-      showAlert(
-        "Submission Failed",
-        "Unable to submit your complaint. Please try again."
-      );
-    } finally {
-      submittingRef.current = false;
-      setIsSubmitting(false);
-    }
+  if (submittingRef.current || pickingRef.current) {
+    return;
   }
+
+  if (
+    !title.trim() ||
+    !category ||
+    !building.trim() ||
+    !location.trim() ||
+    !description.trim()
+  ) {
+    showAlert(
+      "Required Fields",
+      "Please fill all required fields."
+    );
+    return;
+  }
+
+  if (
+    !user?.id ||
+    user.role !== "student" ||
+    user.status !== "Active"
+  ) {
+    showAlert(
+      "Access Denied",
+      "Only authorized active students can submit complaints."
+    );
+    return;
+  }
+
+  submittingRef.current = true;
+  setIsSubmitting(true);
+
+  let photoPath = null;
+  let complaintSaved = false;
+
+  try {
+    if (photo) {
+      photoPath = await uploadComplaintPhoto(
+        photo,
+        user.id
+      );
+    }
+
+    const complaint = await createComplaint({
+      studentId: user.id,
+      title,
+      category,
+      building,
+      location,
+      description,
+      photoPath,
+    });
+
+    complaintSaved = true;
+
+    resetForm();
+
+    showAlert(
+      "Complaint Submitted",
+      `Your complaint has been submitted successfully.\n\nComplaint ID: ${complaint.complaintNo}\nStatus: ${complaint.status}`,
+      () => router.navigate("/student/complaints")
+    );
+  } catch (error) {
+    console.error(
+      "Complaint submission failed:",
+      error.message
+    );
+
+    if (photoPath && !complaintSaved) {
+      try {
+        await deleteComplaintPhoto(photoPath);
+      } catch (cleanupError) {
+        console.error(
+          "Photo cleanup failed:",
+          cleanupError.message
+        );
+      }
+    }
+
+    showAlert(
+      "Submission Failed",
+      "Unable to submit your complaint. Please try again."
+    );
+  } finally {
+    submittingRef.current = false;
+    setIsSubmitting(false);
+  }
+}
+
+
+
+
+
 
   return (
     <SafeAreaView
@@ -220,23 +425,88 @@ export default function ReportIssue() {
               Attach Photo (Optional)
             </Text>
 
-            <Pressable
-              style={styles.photoBox}
-              onPress={() =>
-                showAlert(
-                  "Photo Attachment",
-                  "Photo attachment will be available after photo storage integration."
-                )
-              }
-            >
-              <Text style={styles.photoTitle}>
-                + Add a Photo
-              </Text>
+            <View style={styles.photoBox}>
+              {photo ? (
+                <View style={styles.previewContainer}>
+                  <Image
+                    source={{ uri: photo.uri }}
+                    style={styles.previewImage}
+                    resizeMode="contain"
+                    accessibilityLabel="Selected complaint photo"
+                  />
 
-              <Text style={styles.photoText}>
-                Attach a picture of the issue
+                  <Text style={styles.selectedPhotoText}>
+                    Photo selected successfully
+                  </Text>
+
+                  <Pressable
+                    style={styles.removeButton}
+                    disabled={isPickingPhoto || isSubmitting}
+                    onPress={() => setPhoto(null)}
+                    accessibilityRole="button"
+                  >
+                    <Text style={styles.removeButtonText}>
+                      Remove Photo
+                    </Text>
+                  </Pressable>
+                </View>
+              ) : (
+                <>
+                  <Text style={styles.photoTitle}>
+                    + Add a Photo
+                  </Text>
+
+                  <Text style={styles.photoText}>
+                    Attach a picture of the issue
+                  </Text>
+                </>
+              )}
+
+              <View style={styles.photoActions}>
+                {Platform.OS !== "web" && (
+                  <Pressable
+                    style={[
+                      styles.photoButton,
+                      (isPickingPhoto || isSubmitting) &&
+                        styles.disabledButton,
+                    ]}
+                    onPress={handleCamera}
+                    disabled={isPickingPhoto || isSubmitting}
+                    accessibilityRole="button"
+                  >
+                    <Text style={styles.photoButtonText}>
+                      Camera
+                    </Text>
+                  </Pressable>
+                )}
+
+                <Pressable
+                  style={[
+                    styles.photoButton,
+                    (isPickingPhoto || isSubmitting) &&
+                      styles.disabledButton,
+                  ]}
+                  onPress={handleGallery}
+                  disabled={isPickingPhoto || isSubmitting}
+                  accessibilityRole="button"
+                >
+                  <Text style={styles.photoButtonText}>
+                    Gallery
+                  </Text>
+                </Pressable>
+              </View>
+
+              {isPickingPhoto && (
+                <ActivityIndicator
+                  size="small"
+                  color={COLORS.secondary}
+                />
+              )}
+
+              <Text style={styles.photoHint}>
+                JPEG, PNG or WebP • Maximum 5 MB
               </Text>
-            </Pressable>
+            </View>
 
             {isSubmitting ? (
               <View style={styles.loadingButton}>
@@ -369,9 +639,9 @@ const styles = StyleSheet.create({
     borderColor: COLORS.muted,
     backgroundColor: COLORS.background,
     borderRadius: 10,
-    padding: 25,
+    padding: 16,
     alignItems: "center",
-    gap: 8,
+    gap: 12,
     marginBottom: 22,
   },
 
@@ -384,6 +654,72 @@ const styles = StyleSheet.create({
   photoText: {
     fontSize: 12,
     color: COLORS.muted,
+    textAlign: "center",
+  },
+
+  photoActions: {
+    flexDirection: "row",
+    gap: 10,
+    width: "100%",
+  },
+
+  photoButton: {
+    flex: 1,
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: COLORS.secondary,
+    borderRadius: 8,
+    paddingVertical: 12,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+
+  photoButtonText: {
+    color: COLORS.secondary,
+    fontSize: 14,
+    fontWeight: "600",
+  },
+
+  disabledButton: {
+    opacity: 0.5,
+  },
+
+  photoHint: {
+    color: COLORS.muted,
+    fontSize: 11,
+    textAlign: "center",
+  },
+
+  previewContainer: {
+    width: "100%",
+    alignItems: "center",
+    gap: 10,
+  },
+
+  previewImage: {
+    width: "100%",
+    height: 220,
+    borderRadius: 8,
+    backgroundColor: COLORS.white,
+  },
+
+  selectedPhotoText: {
+    color: COLORS.resolved,
+    fontSize: 13,
+    fontWeight: "600",
+  },
+
+  removeButton: {
+    backgroundColor: "#FEE2E2",
+    borderRadius: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+  },
+
+  removeButtonText: {
+    color: COLORS.danger,
+    fontSize: 13,
+    fontWeight: "600",
   },
 
   loadingButton: {

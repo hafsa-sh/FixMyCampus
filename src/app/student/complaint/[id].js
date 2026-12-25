@@ -1,7 +1,9 @@
+
 import { useCallback, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  Image,
   Platform,
   Pressable,
   ScrollView,
@@ -22,6 +24,7 @@ import StatusBadge from "../../../components/StatusBadge";
 import { COLORS } from "../../../constants/colors";
 import { useAuth } from "../../../context/AuthContext";
 import { getComplaintById } from "../../../services/complaintService";
+import { getComplaintPhotoUrl } from "../../../services/photoService";
 
 const statuses = [
   "Pending",
@@ -40,6 +43,11 @@ export default function ComplaintDetails() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [reloadKey, setReloadKey] = useState(0);
+
+  const [photoUrl, setPhotoUrl] = useState(null);
+  const [photoLoading, setPhotoLoading] = useState(false);
+  const [photoError, setPhotoError] = useState("");
+  const [photoReloadKey, setPhotoReloadKey] = useState(0);
 
   useFocusEffect(
     useCallback(() => {
@@ -92,6 +100,67 @@ export default function ComplaintDetails() {
     }, [complaintId, user?.id, reloadKey])
   );
 
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+
+      setPhotoUrl(null);
+      setPhotoError("");
+      setPhotoLoading(false);
+
+      async function loadPhoto() {
+        if (
+          loading ||
+          !complaint?.photoPath ||
+          complaint.id !== complaintId ||
+          !user?.id
+        ) {
+          return;
+        }
+
+        setPhotoLoading(true);
+
+        try {
+          const url = await getComplaintPhotoUrl(
+            complaint.photoPath
+          );
+
+          if (!url) {
+            throw new Error("Photo URL is unavailable.");
+          }
+
+          if (active) {
+            setPhotoUrl(url);
+          }
+        } catch (error) {
+          if (active) {
+            setPhotoError(
+              "Unable to load the attached photo."
+            );
+            setPhotoLoading(false);
+          }
+
+          console.error(
+            "Complaint photo loading failed:",
+            error.message
+          );
+        }
+      }
+
+      loadPhoto();
+
+      return () => {
+        active = false;
+      };
+    }, [
+      complaint,
+      complaintId,
+      user?.id,
+      loading,
+      photoReloadKey,
+    ])
+  );
+
   function handleBack() {
     if (router.canGoBack()) {
       router.back();
@@ -111,6 +180,13 @@ export default function ComplaintDetails() {
   function handleRetry() {
     setLoading(true);
     setReloadKey((previous) => previous + 1);
+  }
+
+  function handlePhotoRetry() {
+    setPhotoUrl(null);
+    setPhotoError("");
+    setPhotoLoading(true);
+    setPhotoReloadKey((previous) => previous + 1);
   }
 
   const currentStatus = statuses.indexOf(
@@ -235,6 +311,77 @@ export default function ComplaintDetails() {
             <Text style={styles.description}>
               {complaint.description}
             </Text>
+          </View>
+
+          <View style={styles.card}>
+            <Text style={styles.heading}>
+              Attached Photo
+            </Text>
+
+            {!complaint.photoPath ? (
+              <View style={styles.noPhotoBox}>
+                <Text style={styles.noPhotoText}>
+                  No photo was attached to this complaint.
+                </Text>
+              </View>
+            ) : photoError ? (
+              <View style={styles.photoState}>
+                <Text style={styles.errorText}>
+                  {photoError}
+                </Text>
+
+                <Pressable
+                  style={styles.retryPhotoButton}
+                  onPress={handlePhotoRetry}
+                  accessibilityRole="button"
+                >
+                  <Text style={styles.retryPhotoText}>
+                    Try Again
+                  </Text>
+                </Pressable>
+              </View>
+            ) : (
+              <View style={styles.photoContainer}>
+                {photoUrl && (
+                  <Image
+                    key={`${photoReloadKey}-${photoUrl}`}
+                    source={{ uri: photoUrl }}
+                    style={styles.attachedImage}
+                    resizeMode="contain"
+                    accessibilityLabel="Photo attached to complaint"
+                    onLoad={() => setPhotoLoading(false)}
+                    onError={() => {
+                      setPhotoLoading(false);
+                      setPhotoError(
+                        "Unable to display the attached photo."
+                      );
+                    }}
+                  />
+                )}
+
+                {(photoLoading || !photoUrl) && (
+                  <View style={styles.photoLoadingOverlay}>
+                    <ActivityIndicator
+                      size="large"
+                      color={COLORS.secondary}
+                    />
+
+                    <Text style={styles.stateText}>
+                      Loading photo...
+                    </Text>
+                  </View>
+                )}
+              </View>
+            )}
+
+            {!!complaint.photoPath &&
+              !!photoUrl &&
+              !photoLoading &&
+              !photoError && (
+                <Text style={styles.photoCaption}>
+                  Photo submitted with the original complaint.
+                </Text>
+              )}
           </View>
 
           <View style={styles.card}>
@@ -432,6 +579,72 @@ const styles = StyleSheet.create({
     color: COLORS.text,
     fontSize: 14,
     lineHeight: 22,
+  },
+
+  photoContainer: {
+    width: "100%",
+    height: 260,
+    borderRadius: 10,
+    backgroundColor: COLORS.background,
+    overflow: "hidden",
+    justifyContent: "center",
+    alignItems: "center",
+  },
+
+  attachedImage: {
+    width: "100%",
+    height: "100%",
+  },
+
+  photoLoadingOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: COLORS.background,
+    justifyContent: "center",
+    alignItems: "center",
+    gap: 12,
+  },
+
+  photoCaption: {
+    fontSize: 12,
+    color: COLORS.muted,
+    textAlign: "center",
+    lineHeight: 18,
+  },
+
+  noPhotoBox: {
+    backgroundColor: COLORS.background,
+    padding: 20,
+    borderRadius: 10,
+    alignItems: "center",
+  },
+
+  noPhotoText: {
+    color: COLORS.muted,
+    fontSize: 13,
+    textAlign: "center",
+    lineHeight: 20,
+  },
+
+  photoState: {
+    backgroundColor: COLORS.background,
+    padding: 20,
+    borderRadius: 10,
+    alignItems: "center",
+    gap: 12,
+  },
+
+  retryPhotoButton: {
+    borderWidth: 1,
+    borderColor: COLORS.secondary,
+    paddingHorizontal: 20,
+    paddingVertical: 10,
+    borderRadius: 8,
+  },
+
+  retryPhotoText: {
+    color: COLORS.secondary,
+    fontWeight: "600",
+    fontSize: 14,
   },
 
   statusRow: {
