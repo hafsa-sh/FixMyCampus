@@ -1,5 +1,8 @@
+import { useState } from "react";
 import {
+  ActivityIndicator,
   Alert,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -7,7 +10,6 @@ import {
   View,
 } from "react-native";
 
-import { useRouter } from "expo-router";
 import { SymbolView } from "expo-symbols";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -15,8 +17,9 @@ import { COLORS } from "../../../constants/colors";
 import { useAuth } from "../../../context/AuthContext";
 
 export default function AdminProfile() {
-  const router = useRouter();
   const { user, logout } = useAuth();
+
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
 
   const details = [
     {
@@ -43,9 +46,43 @@ export default function AdminProfile() {
     "Verify maintenance responses",
     "Register authorized students",
     "View student information",
+    "Manage student account status",
   ];
 
+  async function performLogout() {
+    if (isLoggingOut) return;
+
+    setIsLoggingOut(true);
+
+    try {
+      await logout();
+    } catch {
+      if (Platform.OS === "web") {
+        window.alert("Unable to logout. Please try again.");
+      } else {
+        Alert.alert(
+          "Logout Failed",
+          "Unable to logout. Please try again."
+        );
+      }
+    } finally {
+      setIsLoggingOut(false);
+    }
+  }
+
   function handleLogout() {
+    if (Platform.OS === "web") {
+      const confirmed = window.confirm(
+        "Are you sure you want to logout?"
+      );
+
+      if (confirmed) {
+        performLogout();
+      }
+
+      return;
+    }
+
     Alert.alert(
       "Logout",
       "Are you sure you want to logout?",
@@ -57,10 +94,7 @@ export default function AdminProfile() {
         {
           text: "Logout",
           style: "destructive",
-          onPress: () => {
-            logout();
-            router.replace("/login");
-          },
+          onPress: performLogout,
         },
       ]
     );
@@ -131,7 +165,7 @@ export default function AdminProfile() {
                 </Text>
 
                 <Text style={styles.value}>
-                  {item.value}
+                  {item.value ?? "Not available"}
                 </Text>
               </View>
             ))}
@@ -145,7 +179,7 @@ export default function AdminProfile() {
                 <View style={styles.statusDot} />
 
                 <Text style={styles.statusText}>
-                  Active
+                  {user?.status}
                 </Text>
               </View>
             </View>
@@ -216,21 +250,32 @@ export default function AdminProfile() {
           </View>
 
           <Pressable
-            style={styles.logoutButton}
+            style={[
+              styles.logoutButton,
+              isLoggingOut && { opacity: 0.6 },
+            ]}
             onPress={handleLogout}
+            disabled={isLoggingOut}
           >
-            <SymbolView
-              name={{
-                ios: "rectangle.portrait.and.arrow.right",
-                android: "logout",
-                web: "logout",
-              }}
-              size={23}
-              tintColor={COLORS.danger}
-            />
+            {isLoggingOut ? (
+              <ActivityIndicator
+                size="small"
+                color={COLORS.danger}
+              />
+            ) : (
+              <SymbolView
+                name={{
+                  ios: "rectangle.portrait.and.arrow.right",
+                  android: "logout",
+                  web: "logout",
+                }}
+                size={23}
+                tintColor={COLORS.danger}
+              />
+            )}
 
             <Text style={styles.logoutText}>
-              Logout
+              {isLoggingOut ? "Logging Out..." : "Logout"}
             </Text>
           </Pressable>
 

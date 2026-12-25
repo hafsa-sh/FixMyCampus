@@ -1,19 +1,29 @@
 import {
-    Image,
-    ScrollView,
-    StatusBar,
-    StyleSheet,
-    Text,
-    View,
+  Image,
+  ScrollView,
+  StatusBar,
+  StyleSheet,
+  Text,
+  View,
 } from "react-native";
 
-import { useRouter } from "expo-router";
+import { Redirect, useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 import CustomButton from "../components/CustomButton";
 import { COLORS } from "../constants/colors";
+import { useAuth } from "../context/AuthContext";
 
 export default function WelcomeScreen() {
   const router = useRouter();
+  const { user } = useAuth();
+
+  if (user?.role === "student") {
+    return <Redirect href="/student/home" />;
+  }
+
+  if (user?.role === "admin") {
+    return <Redirect href="/admin/dashboard" />;
+  }
 
   return (
     <SafeAreaView style={styles.container}>

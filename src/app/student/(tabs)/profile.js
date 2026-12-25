@@ -1,5 +1,8 @@
+import { useState } from "react";
 import {
+  ActivityIndicator,
   Alert,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -7,23 +10,76 @@ import {
   View,
 } from "react-native";
 
-import { useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { COLORS } from "../../../constants/colors";
 import { useAuth } from "../../../context/AuthContext";
 
 export default function StudentProfile() {
-  const router = useRouter();
   const { user, logout } = useAuth();
 
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
+
   const details = [
-    { label: "Full Name", value: user?.name },
-    { label: "Email Address", value: user?.email },
-    { label: "Student ID", value: user?.id },
-    { label: "Account Role", value: "Student" },
+    {
+      label: "Full Name",
+      value: user?.name,
+    },
+    {
+      label: "Email Address",
+      value: user?.email,
+    },
+    {
+      label: "Roll Number",
+      value: user?.roll_no,
+    },
+    {
+      label: "Department",
+      value: user?.department,
+    },
+    {
+      label: "Semester",
+      value: user?.semester,
+    },
+    {
+      label: "Account Role",
+      value: "Student",
+    },
   ];
 
+  async function performLogout() {
+    if (isLoggingOut) return;
+
+    setIsLoggingOut(true);
+
+    try {
+      await logout();
+    } catch {
+      if (Platform.OS === "web") {
+        window.alert("Unable to logout. Please try again.");
+      } else {
+        Alert.alert(
+          "Logout Failed",
+          "Unable to logout. Please try again."
+        );
+      }
+    } finally {
+      setIsLoggingOut(false);
+    }
+  }
+
   function handleLogout() {
+    if (Platform.OS === "web") {
+      const confirmed = window.confirm(
+        "Are you sure you want to logout?"
+      );
+
+      if (confirmed) {
+        performLogout();
+      }
+
+      return;
+    }
+
     Alert.alert(
       "Logout",
       "Are you sure you want to logout?",
@@ -35,10 +91,7 @@ export default function StudentProfile() {
         {
           text: "Logout",
           style: "destructive",
-          onPress: () => {
-            logout();
-            router.replace("/login");
-          },
+          onPress: performLogout,
         },
       ]
     );
@@ -97,7 +150,7 @@ export default function StudentProfile() {
                 </Text>
 
                 <Text style={styles.value}>
-                  {item.value}
+                  {item.value ?? "Not available"}
                 </Text>
               </View>
             ))}
@@ -109,7 +162,7 @@ export default function StudentProfile() {
 
               <View style={styles.statusBadge}>
                 <Text style={styles.statusText}>
-                  Active
+                  {user?.status}
                 </Text>
               </View>
             </View>
@@ -127,11 +180,22 @@ export default function StudentProfile() {
           </View>
 
           <Pressable
-            style={styles.logoutButton}
+            style={[
+              styles.logoutButton,
+              isLoggingOut && { opacity: 0.6 },
+            ]}
             onPress={handleLogout}
+            disabled={isLoggingOut}
           >
+            {isLoggingOut && (
+              <ActivityIndicator
+                size="small"
+                color={COLORS.danger}
+              />
+            )}
+
             <Text style={styles.logoutText}>
-              Logout
+              {isLoggingOut ? "Logging Out..." : "Logout"}
             </Text>
           </Pressable>
 
@@ -297,7 +361,10 @@ const styles = StyleSheet.create({
     borderColor: COLORS.danger,
     padding: 14,
     borderRadius: 10,
+    flexDirection: "row",
     alignItems: "center",
+    justifyContent: "center",
+    gap: 10,
   },
 
   logoutText: {
