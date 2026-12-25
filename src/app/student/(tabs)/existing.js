@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import {
+  ActivityIndicator,
   FlatList,
   Pressable,
   StyleSheet,
@@ -8,11 +9,12 @@ import {
   View,
 } from "react-native";
 
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 import ComplaintCard from "../../../components/ComplaintCard";
 import { COLORS } from "../../../constants/colors";
-import { complaints } from "../../../data/complaints";
+import { useAuth } from "../../../context/AuthContext";
+import { getAllComplaints } from "../../../services/complaintService";
 
 const filters = [
   "All",
@@ -23,19 +25,79 @@ const filters = [
 
 export default function ExistingReports() {
   const router = useRouter();
+  const { user } = useAuth();
 
+  const [complaints, setComplaints] = useState([]);
   const [search, setSearch] = useState("");
   const [selectedStatus, setSelectedStatus] = useState("All");
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState("");
+  const [reloadKey, setReloadKey] = useState(0);
+
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+
+      async function loadComplaints() {
+        if (!user?.id) {
+          setComplaints([]);
+          setLoading(false);
+          setRefreshing(false);
+          return;
+        }
+
+        setError("");
+
+        try {
+          const data = await getAllComplaints();
+
+          if (active) {
+            setComplaints(data);
+          }
+        } catch (error) {
+          if (active) {
+            setError(
+              "Unable to load campus reports. Please try again."
+            );
+          }
+
+          console.error("Reports loading failed:", error.message);
+        } finally {
+          if (active) {
+            setLoading(false);
+            setRefreshing(false);
+          }
+        }
+      }
+
+      loadComplaints();
+
+      return () => {
+        active = false;
+      };
+    }, [user?.id, reloadKey])
+  );
+
+  function handleRefresh() {
+    setRefreshing(true);
+    setReloadKey((previous) => previous + 1);
+  }
+
+  function handleRetry() {
+    setLoading(true);
+    setReloadKey((previous) => previous + 1);
+  }
+
+  const query = search.trim().toLowerCase();
 
   const filteredComplaints = complaints.filter((item) => {
-    const query = search.trim().toLowerCase();
-
     const matchesSearch =
       item.title.toLowerCase().includes(query) ||
       item.category.toLowerCase().includes(query) ||
       item.building.toLowerCase().includes(query) ||
       item.location.toLowerCase().includes(query) ||
-      item.id.toLowerCase().includes(query);
+      item.complaintNo.toLowerCase().includes(query);
 
     const matchesStatus =
       selectedStatus === "All" ||
@@ -59,11 +121,13 @@ export default function ExistingReports() {
 
       <FlatList
         style={styles.list}
-        data={filteredComplaints}
+        data={loading || error ? [] : filteredComplaints}
         keyExtractor={(item) => item.id}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.content}
+        refreshing={refreshing}
+        onRefresh={handleRefresh}
         ListHeaderComponent={
           <View>
             <View style={styles.infoBox}>
@@ -109,9 +173,14 @@ export default function ExistingReports() {
               ))}
             </View>
 
-            <Text style={styles.resultCount}>
-              {filteredComplaints.length} reports found
-            </Text>
+            {!loading && !error && (
+              <Text style={styles.resultCount}>
+                {filteredComplaints.length}{" "}
+                {filteredComplaints.length === 1
+                  ? "report found"
+                  : "reports found"}
+              </Text>
+            )}
           </View>
         }
         renderItem={({ item }) => (
@@ -123,15 +192,45 @@ export default function ExistingReports() {
           />
         )}
         ListEmptyComponent={
-          <View style={styles.emptyBox}>
-            <Text style={styles.emptyTitle}>
-              No Reports Found
-            </Text>
+          loading ? (
+            <View style={styles.emptyBox}>
+              <ActivityIndicator
+                size="large"
+                color={COLORS.secondary}
+              />
 
-            <Text style={styles.emptyText}>
-              Try a different search or status filter.
-            </Text>
-          </View>
+              <Text style={styles.emptyText}>
+                Loading campus reports...
+              </Text>
+            </View>
+          ) : error ? (
+            <View style={styles.emptyBox}>
+              <Text style={styles.errorText}>
+                {error}
+              </Text>
+
+              <Pressable
+                style={styles.retryButton}
+                onPress={handleRetry}
+              >
+                <Text style={styles.retryText}>
+                  Try Again
+                </Text>
+              </Pressable>
+            </View>
+          ) : (
+            <View style={styles.emptyBox}>
+              <Text style={styles.emptyTitle}>
+                No Reports Found
+              </Text>
+
+              <Text style={styles.emptyText}>
+                {complaints.length === 0
+                  ? "No campus issues have been reported yet."
+                  : "Try a different search or status filter."}
+              </Text>
+            </View>
+          )
         }
       />
     </SafeAreaView>
@@ -260,5 +359,23 @@ const styles = StyleSheet.create({
     color: COLORS.muted,
     fontSize: 14,
     textAlign: "center",
+  },
+
+  errorText: {
+    color: COLORS.danger,
+    fontSize: 14,
+    textAlign: "center",
+  },
+
+  retryButton: {
+    backgroundColor: COLORS.secondary,
+    paddingHorizontal: 20,
+    paddingVertical: 10,
+    borderRadius: 8,
+  },
+
+  retryText: {
+    color: COLORS.white,
+    fontWeight: "600",
   },
 });

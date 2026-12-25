@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import {
+  ActivityIndicator,
   FlatList,
   Pressable,
   StyleSheet,
@@ -7,13 +8,13 @@ import {
   View,
 } from "react-native";
 
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 import ComplaintCard from "../../../components/ComplaintCard";
 import StatsCard from "../../../components/StatsCard";
 import { COLORS } from "../../../constants/colors";
 import { useAuth } from "../../../context/AuthContext";
-import { complaints } from "../../../data/complaints";
+import { getStudentComplaints } from "../../../services/complaintService";
 
 const filters = [
   "All",
@@ -26,11 +27,69 @@ export default function MyComplaints() {
   const router = useRouter();
   const { user } = useAuth();
 
+  const [myComplaints, setMyComplaints] = useState([]);
   const [selectedStatus, setSelectedStatus] = useState("All");
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState("");
+  const [reloadKey, setReloadKey] = useState(0);
 
-  const myComplaints = complaints.filter(
-    (item) => item.studentId === user?.id
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+
+      async function loadComplaints() {
+        if (!user?.id) {
+          setMyComplaints([]);
+          setLoading(false);
+          setRefreshing(false);
+          return;
+        }
+
+        setError("");
+
+        try {
+          const data = await getStudentComplaints(user.id);
+
+          if (active) {
+            setMyComplaints(data);
+          }
+        } catch (error) {
+          if (active) {
+            setError(
+              "Unable to load your complaints. Please try again."
+            );
+          }
+
+          console.error(
+            "Complaint loading failed:",
+            error.message
+          );
+        } finally {
+          if (active) {
+            setLoading(false);
+            setRefreshing(false);
+          }
+        }
+      }
+
+      loadComplaints();
+
+      return () => {
+        active = false;
+      };
+    }, [user?.id, reloadKey])
   );
+
+  function handleRefresh() {
+    setRefreshing(true);
+    setReloadKey((previous) => previous + 1);
+  }
+
+  function handleRetry() {
+    setLoading(true);
+    setReloadKey((previous) => previous + 1);
+  }
 
   const pending = myComplaints.filter(
     (item) => item.status === "Pending"
@@ -65,31 +124,35 @@ export default function MyComplaints() {
 
       <FlatList
         style={styles.list}
-        data={filteredComplaints}
+        data={loading || error ? [] : filteredComplaints}
         keyExtractor={(item) => item.id}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.content}
+        refreshing={refreshing}
+        onRefresh={handleRefresh}
         ListHeaderComponent={
           <View>
-            <View style={styles.statsRow}>
-              <StatsCard
-                title="Pending"
-                count={pending}
-                color={COLORS.pending}
-              />
+            {!loading && !error && (
+              <View style={styles.statsRow}>
+                <StatsCard
+                  title="Pending"
+                  count={pending}
+                  color={COLORS.pending}
+                />
 
-              <StatsCard
-                title="In Progress"
-                count={inProgress}
-                color={COLORS.inProgress}
-              />
+                <StatsCard
+                  title="In Progress"
+                  count={inProgress}
+                  color={COLORS.inProgress}
+                />
 
-              <StatsCard
-                title="Resolved"
-                count={resolved}
-                color={COLORS.resolved}
-              />
-            </View>
+                <StatsCard
+                  title="Resolved"
+                  count={resolved}
+                  color={COLORS.resolved}
+                />
+              </View>
+            )}
 
             <View style={styles.filters}>
               {filters.map((item) => (
@@ -115,9 +178,14 @@ export default function MyComplaints() {
               ))}
             </View>
 
-            <Text style={styles.resultCount}>
-              {filteredComplaints.length} complaints found
-            </Text>
+            {!loading && !error && (
+              <Text style={styles.resultCount}>
+                {filteredComplaints.length}{" "}
+                {filteredComplaints.length === 1
+                  ? "complaint found"
+                  : "complaints found"}
+              </Text>
+            )}
           </View>
         }
         renderItem={({ item }) => (
@@ -129,23 +197,55 @@ export default function MyComplaints() {
           />
         )}
         ListEmptyComponent={
-          <View style={styles.emptyBox}>
-            <Text style={styles.emptyTitle}>
-              No Complaints Found
-            </Text>
+          loading ? (
+            <View style={styles.emptyBox}>
+              <ActivityIndicator
+                size="large"
+                color={COLORS.secondary}
+              />
 
-            <Text style={styles.emptyText}>
-              No complaints match the selected status.
-            </Text>
-
-            <Pressable
-              onPress={() => router.navigate("/student/report")}
-            >
-              <Text style={styles.reportLink}>
-                Report a New Issue
+              <Text style={styles.emptyText}>
+                Loading your complaints...
               </Text>
-            </Pressable>
-          </View>
+            </View>
+          ) : error ? (
+            <View style={styles.emptyBox}>
+              <Text style={styles.errorText}>
+                {error}
+              </Text>
+
+              <Pressable
+                style={styles.retryButton}
+                onPress={handleRetry}
+              >
+                <Text style={styles.retryText}>
+                  Try Again
+                </Text>
+              </Pressable>
+            </View>
+          ) : (
+            <View style={styles.emptyBox}>
+              <Text style={styles.emptyTitle}>
+                No Complaints Found
+              </Text>
+
+              <Text style={styles.emptyText}>
+                {myComplaints.length === 0
+                  ? "You have not submitted any complaints yet."
+                  : "No complaints match the selected status."}
+              </Text>
+
+              <Pressable
+                onPress={() =>
+                  router.navigate("/student/report")
+                }
+              >
+                <Text style={styles.reportLink}>
+                  Report a New Issue
+                </Text>
+              </Pressable>
+            </View>
+          )
         }
       />
     </SafeAreaView>
@@ -253,5 +353,23 @@ const styles = StyleSheet.create({
     color: COLORS.secondary,
     fontWeight: "600",
     marginTop: 8,
+  },
+
+  errorText: {
+    color: COLORS.danger,
+    fontSize: 14,
+    textAlign: "center",
+  },
+
+  retryButton: {
+    backgroundColor: COLORS.secondary,
+    paddingHorizontal: 20,
+    paddingVertical: 10,
+    borderRadius: 8,
+  },
+
+  retryText: {
+    color: COLORS.white,
+    fontWeight: "600",
   },
 });

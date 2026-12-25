@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
+  ActivityIndicator,
   Alert,
   KeyboardAvoidingView,
   Platform,
@@ -16,6 +17,8 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import CustomButton from "../../../components/CustomButton";
 import CustomInput from "../../../components/CustomInput";
 import { COLORS } from "../../../constants/colors";
+import { useAuth } from "../../../context/AuthContext";
+import { createComplaint } from "../../../services/complaintService";
 
 const categories = [
   "Electrical",
@@ -28,14 +31,44 @@ const categories = [
 
 export default function ReportIssue() {
   const router = useRouter();
+  const { user } = useAuth();
 
   const [title, setTitle] = useState("");
   const [category, setCategory] = useState("");
   const [building, setBuilding] = useState("");
   const [location, setLocation] = useState("");
   const [description, setDescription] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  function handleSubmit() {
+  const submittingRef = useRef(false);
+
+  function showAlert(title, message, onConfirm) {
+    if (Platform.OS === "web") {
+      window.alert(`${title}\n\n${message}`);
+      onConfirm?.();
+    } else {
+      Alert.alert(title, message, [
+        {
+          text: "OK",
+          onPress: onConfirm,
+        },
+      ], { cancelable: false });
+    }
+  }
+
+  function resetForm() {
+    setTitle("");
+    setCategory("");
+    setBuilding("");
+    setLocation("");
+    setDescription("");
+  }
+
+  async function handleSubmit() {
+    if (submittingRef.current) {
+      return;
+    }
+
     if (
       !title.trim() ||
       !category ||
@@ -43,27 +76,56 @@ export default function ReportIssue() {
       !location.trim() ||
       !description.trim()
     ) {
-      Alert.alert("Required Fields", "Please fill all required fields.");
+      showAlert(
+        "Required Fields",
+        "Please fill all required fields."
+      );
       return;
     }
 
-    Alert.alert(
-      "Form Validated",
-      "Your complaint form is complete. Saving complaints will be available in the next version.",
-      [
-        {
-          text: "OK",
-          onPress: () => {
-            setTitle("");
-            setCategory("");
-            setBuilding("");
-            setLocation("");
-            setDescription("");
-            router.navigate("/student/complaints");
-          },
-        },
-      ]
-    );
+    if (
+      !user?.id ||
+      user.role !== "student" ||
+      user.status !== "Active"
+    ) {
+      showAlert(
+        "Access Denied",
+        "Only authorized active students can submit complaints."
+      );
+      return;
+    }
+
+    submittingRef.current = true;
+    setIsSubmitting(true);
+
+    try {
+      const complaint = await createComplaint({
+        studentId: user.id,
+        title,
+        category,
+        building,
+        location,
+        description,
+      });
+
+      resetForm();
+
+      showAlert(
+        "Complaint Submitted",
+        `Your complaint has been submitted successfully.\n\nComplaint ID: ${complaint.complaintNo}\nStatus: ${complaint.status}`,
+        () => router.navigate("/student/complaints")
+      );
+    } catch (error) {
+      console.error("Complaint submission failed:", error.message);
+
+      showAlert(
+        "Submission Failed",
+        "Unable to submit your complaint. Please try again."
+      );
+    } finally {
+      submittingRef.current = false;
+      setIsSubmitting(false);
+    }
   }
 
   return (
@@ -88,7 +150,10 @@ export default function ReportIssue() {
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.content}
         >
-          <View style={styles.form}>
+          <View
+            style={styles.form}
+            pointerEvents={isSubmitting ? "none" : "auto"}
+          >
             <Text style={styles.heading}>
               Issue Information
             </Text>
@@ -146,6 +211,7 @@ export default function ReportIssue() {
               placeholderTextColor={COLORS.muted}
               value={description}
               onChangeText={setDescription}
+              editable={!isSubmitting}
               multiline
               textAlignVertical="top"
             />
@@ -157,9 +223,9 @@ export default function ReportIssue() {
             <Pressable
               style={styles.photoBox}
               onPress={() =>
-                Alert.alert(
+                showAlert(
                   "Photo Attachment",
-                  "Photo attachment will be available in the next version."
+                  "Photo attachment will be available after photo storage integration."
                 )
               }
             >
@@ -172,10 +238,23 @@ export default function ReportIssue() {
               </Text>
             </Pressable>
 
-            <CustomButton
-              title="Submit Complaint"
-              onPress={handleSubmit}
-            />
+            {isSubmitting ? (
+              <View style={styles.loadingButton}>
+                <ActivityIndicator
+                  size="small"
+                  color={COLORS.white}
+                />
+
+                <Text style={styles.loadingText}>
+                  Submitting Complaint...
+                </Text>
+              </View>
+            ) : (
+              <CustomButton
+                title="Submit Complaint"
+                onPress={handleSubmit}
+              />
+            )}
 
             <Text style={styles.note}>
               Please provide accurate information to help
@@ -305,6 +384,23 @@ const styles = StyleSheet.create({
   photoText: {
     fontSize: 12,
     color: COLORS.muted,
+  },
+
+  loadingButton: {
+    backgroundColor: COLORS.secondary,
+    padding: 15,
+    borderRadius: 10,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 10,
+    opacity: 0.8,
+  },
+
+  loadingText: {
+    color: COLORS.white,
+    fontSize: 16,
+    fontWeight: "bold",
   },
 
   note: {

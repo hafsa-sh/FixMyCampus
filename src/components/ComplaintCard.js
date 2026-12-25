@@ -6,7 +6,9 @@ export default function ComplaintCard({ complaint, onPress }) {
   return (
     <Pressable style={styles.card} onPress={onPress}>
       <View style={styles.topRow}>
-        <Text style={styles.id}>{complaint.id}</Text>
+        <Text style={styles.id}>
+          {complaint.complaintNo ?? complaint.id}
+        </Text>
 
         <StatusBadge status={complaint.status} />
       </View>
