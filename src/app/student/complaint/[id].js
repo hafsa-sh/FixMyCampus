@@ -1,5 +1,4 @@
-
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -17,6 +16,7 @@ import {
   useLocalSearchParams,
   useRouter,
 } from "expo-router";
+import { getComplaintFeedback } from "../../../services/feedbackService";
 
 import { SafeAreaView } from "react-native-safe-area-context";
 import CustomButton from "../../../components/CustomButton";
@@ -26,11 +26,12 @@ import { useAuth } from "../../../context/AuthContext";
 import { getComplaintById } from "../../../services/complaintService";
 import { getComplaintPhotoUrl } from "../../../services/photoService";
 
-const statuses = [
-  "Pending",
-  "In Progress",
-  "Resolved",
-];
+import {
+  hasReportedSimilarIssue,
+  reportSimilarIssue,
+} from "../../../services/similarReportService";
+
+const statuses = ["Pending", "In Progress", "Resolved"];
 
 export default function ComplaintDetails() {
   const router = useRouter();
@@ -49,10 +50,43 @@ export default function ComplaintDetails() {
   const [photoError, setPhotoError] = useState("");
   const [photoReloadKey, setPhotoReloadKey] = useState(0);
 
+  const [similarReported, setSimilarReported] = useState(false);
+  const [similarLoading, setSimilarLoading] = useState(true);
+  const [similarError, setSimilarError] = useState("");
+  const [similarReloadKey, setSimilarReloadKey] = useState(0);
+  const [isReporting, setIsReporting] = useState(false);
+  const [feedback, setFeedback] = useState(null);
+  const [feedbackLoading, setFeedbackLoading] = useState(true);
+  const [feedbackError, setFeedbackError] = useState("");
+  const [feedbackReloadKey, setFeedbackReloadKey] = useState(0);
+
+  const reportingRef = useRef(false);
+  const confirmingRef = useRef(false);
+
+  const currentStatus = statuses.indexOf(complaint?.status);
+
+  const isOwner =
+    !!complaint && complaint.studentId === user?.id;
+
+  const canReportSimilar =
+    !!complaint &&
+    complaint.id === complaintId &&
+    !!user?.id &&
+    user.role === "student" &&
+    user.status === "Active" &&
+    !isOwner &&
+    complaint.status !== "Resolved";
+
+  const canGiveFeedback =
+  !!complaint &&
+  complaint.id === complaintId &&
+  isOwner &&
+  user?.role === "student" &&
+  user?.status === "Active" &&
+  complaint.status === "Resolved";
   useFocusEffect(
     useCallback(() => {
       let active = true;
-
       async function loadComplaint() {
         setLoading(true);
         setError("");
@@ -137,6 +171,7 @@ export default function ComplaintDetails() {
             setPhotoError(
               "Unable to load the attached photo."
             );
+
             setPhotoLoading(false);
           }
 
@@ -161,6 +196,120 @@ export default function ComplaintDetails() {
     ])
   );
 
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+
+      setSimilarReported(false);
+      setSimilarError("");
+      setSimilarLoading(true);
+
+      async function loadSimilarReportStatus() {
+        if (loading || !canReportSimilar) {
+          if (active) {
+            setSimilarLoading(false);
+          }
+
+          return;
+        }
+
+        try {
+          const reported = await hasReportedSimilarIssue(
+            complaintId,
+            user.id
+          );
+
+          if (active) {
+            setSimilarReported(reported);
+          }
+        } catch (error) {
+          if (active) {
+            setSimilarError(
+              "Unable to check your reporting status."
+            );
+          }
+
+          console.error(
+            "Similar report status loading failed:",
+            error.message
+          );
+        } finally {
+          if (active) {
+            setSimilarLoading(false);
+          }
+        }
+      }
+
+      loadSimilarReportStatus();
+
+      return () => {
+        active = false;
+      };
+    }, [
+      complaintId,
+      user?.id,
+      loading,
+      canReportSimilar,
+      similarReloadKey,
+    ])
+  );
+
+  useFocusEffect(
+  useCallback(() => {
+    let active = true;
+
+    setFeedback(null);
+    setFeedbackError("");
+    setFeedbackLoading(true);
+
+    async function loadFeedbackStatus() {
+      if (loading || !canGiveFeedback) {
+        if (active) {
+          setFeedbackLoading(false);
+        }
+        return;
+      }
+
+      try {
+        const data = await getComplaintFeedback(
+          complaintId,
+          user.id
+        );
+
+        if (active) {
+          setFeedback(data);
+        }
+      } catch (error) {
+        if (active) {
+          setFeedbackError(
+            "Unable to check feedback status."
+          );
+        }
+
+        console.error(
+          "Feedback status loading failed:",
+          error.message
+        );
+      } finally {
+        if (active) {
+          setFeedbackLoading(false);
+        }
+      }
+    }
+
+    loadFeedbackStatus();
+
+    return () => {
+      active = false;
+    };
+  }, [
+    complaintId,
+    user?.id,
+    loading,
+    canGiveFeedback,
+    feedbackReloadKey,
+  ])
+);
   function handleBack() {
     if (router.canGoBack()) {
       router.back();
@@ -189,12 +338,124 @@ export default function ComplaintDetails() {
     setPhotoReloadKey((previous) => previous + 1);
   }
 
-  const currentStatus = statuses.indexOf(
-    complaint?.status
-  );
+  function handleSimilarRetry() {
+    setSimilarError("");
+    setSimilarLoading(true);
+    setSimilarReloadKey((previous) => previous + 1);
+  }
 
-  const isOwner =
-    !!complaint && complaint.studentId === user?.id;
+  async function submitSimilarReport() {
+    if (
+      reportingRef.current ||
+      similarReported ||
+      similarLoading ||
+      similarError ||
+      !canReportSimilar
+    ) {
+      return;
+    }
+
+    reportingRef.current = true;
+    setIsReporting(true);
+
+    try {
+      await reportSimilarIssue(complaintId, user.id);
+
+      setSimilarReported(true);
+
+      showAlert(
+        "Similar Issue Reported",
+        "Your report has been recorded successfully."
+      );
+    } catch (error) {
+      if (error.code === "23505") {
+        setSimilarReported(true);
+
+        showAlert(
+          "Already Reported",
+          "You have already reported this issue."
+        );
+      } else if (error.code === "42501") {
+        showAlert(
+          "Reporting Not Allowed",
+          "This complaint may no longer be eligible for similar reporting."
+        );
+
+        handleRetry();
+      } else {
+        console.error(
+          "Similar issue reporting failed:",
+          error.message
+        );
+
+        showAlert(
+          "Submission Failed",
+          "Unable to confirm your submission. Please try again."
+        );
+
+        handleSimilarRetry();
+      }
+    } finally {
+      reportingRef.current = false;
+      setIsReporting(false);
+    }
+  }
+
+  function handleSimilarReport() {
+    if (
+      confirmingRef.current ||
+      reportingRef.current ||
+      similarReported ||
+      similarLoading ||
+      similarError ||
+      !canReportSimilar
+    ) {
+      return;
+    }
+
+    confirmingRef.current = true;
+
+    const message =
+      "Are you also facing this issue? Your report will be linked to the existing complaint instead of creating a duplicate.";
+
+    if (Platform.OS === "web") {
+      try {
+        const confirmed = window.confirm(message);
+
+        if (confirmed) {
+          submitSimilarReport();
+        }
+      } finally {
+        confirmingRef.current = false;
+      }
+
+      return;
+    }
+
+    Alert.alert(
+      "Report Similar Issue",
+      message,
+      [
+        {
+          text: "Cancel",
+          style: "cancel",
+          onPress: () => {
+            confirmingRef.current = false;
+          },
+        },
+        {
+          text: "Confirm",
+          onPress: () => {
+            confirmingRef.current = false;
+            submitSimilarReport();
+          },
+        },
+      ],
+      {
+        cancelable: false,
+      }
+    );
+  }
 
   const details = complaint
     ? [
@@ -352,6 +613,7 @@ export default function ComplaintDetails() {
                     onLoad={() => setPhotoLoading(false)}
                     onError={() => {
                       setPhotoLoading(false);
+
                       setPhotoError(
                         "Unable to display the attached photo."
                       );
@@ -430,53 +692,142 @@ export default function ComplaintDetails() {
             ))}
           </View>
 
-          {!isOwner &&
-            complaint.status !== "Resolved" && (
-              <View style={styles.infoBox}>
-                <Text style={styles.heading}>
-                  Facing the same issue?
-                </Text>
+          {canReportSimilar && (
+            <View style={styles.infoBox}>
+              <Text style={styles.heading}>
+                Facing the same issue?
+              </Text>
 
-                <Text style={styles.description}>
-                  Flag this report instead of creating
-                  a duplicate complaint.
-                </Text>
+              <Text style={styles.description}>
+                Flag this report instead of creating
+                a duplicate complaint.
+              </Text>
 
+              {isReporting ? (
+                <View style={styles.similarState}>
+                  <ActivityIndicator
+                    size="small"
+                    color={COLORS.secondary}
+                  />
+
+                  <Text style={styles.stateText}>
+                    Submitting your report...
+                  </Text>
+                </View>
+              ) : similarLoading ? (
+                <View style={styles.similarState}>
+                  <ActivityIndicator
+                    size="small"
+                    color={COLORS.secondary}
+                  />
+
+                  <Text style={styles.stateText}>
+                    Checking reporting status...
+                  </Text>
+                </View>
+              ) : similarError ? (
+                <View style={styles.similarState}>
+                  <Text style={styles.errorText}>
+                    {similarError}
+                  </Text>
+
+                  <Pressable
+                    style={styles.retryPhotoButton}
+                    onPress={handleSimilarRetry}
+                    accessibilityRole="button"
+                  >
+                    <Text style={styles.retryPhotoText}>
+                      Try Again
+                    </Text>
+                  </Pressable>
+                </View>
+              ) : similarReported ? (
+                <View style={styles.reportedBox}>
+                  <Text style={styles.reportedTitle}>
+                    ✓ Already Reported
+                  </Text>
+
+                  <Text style={styles.reportedText}>
+                    You have already reported that you
+                    face this issue.
+                  </Text>
+                </View>
+              ) : (
                 <CustomButton
                   title="I Have the Same Issue"
-                  onPress={() =>
-                    showAlert(
-                      "Similar Issue",
-                      "Similar issue reporting will be available after backend integration."
-                    )
-                  }
+                  onPress={handleSimilarReport}
                 />
-              </View>
-            )}
+              )}
+            </View>
+          )}
 
-          {isOwner &&
-            complaint.status === "Resolved" && (
-              <View style={styles.card}>
-                <Text style={styles.heading}>
-                  Share Your Feedback
-                </Text>
+          {canGiveFeedback && (
+  <View style={styles.card}>
+    <Text style={styles.heading}>
+      {feedback ? "Your Feedback" : "Share Your Feedback"}
+    </Text>
 
-                <Text style={styles.description}>
-                  Tell us whether your issue has been
-                  resolved satisfactorily.
-                </Text>
+    {feedbackLoading ? (
+      <View style={styles.similarState}>
+        <ActivityIndicator
+          size="small"
+          color={COLORS.secondary}
+        />
 
-                <CustomButton
-                  title="Give Feedback"
-                  onPress={() =>
-                    showAlert(
-                      "Feedback",
-                      "Feedback submission will be available after backend integration."
-                    )
-                  }
-                />
-              </View>
-            )}
+        <Text style={styles.stateText}>
+          Checking feedback status...
+        </Text>
+      </View>
+    ) : feedbackError ? (
+      <View style={styles.similarState}>
+        <Text style={styles.errorText}>
+          {feedbackError}
+        </Text>
+
+        <Pressable
+          style={styles.retryPhotoButton}
+          onPress={() =>
+            setFeedbackReloadKey((previous) => previous + 1)
+          }
+          accessibilityRole="button"
+        >
+          <Text style={styles.retryPhotoText}>
+            Try Again
+          </Text>
+        </Pressable>
+      </View>
+    ) : (
+      <>
+        {feedback ? (
+          <View style={styles.reportedBox}>
+            <Text style={styles.reportedTitle}>
+              ✓ Feedback Submitted
+            </Text>
+
+            <Text style={styles.reportedText}>
+              Your rating: {feedback.rating}/5
+            </Text>
+          </View>
+        ) : (
+          <Text style={styles.description}>
+            Tell us whether your issue has been
+            resolved satisfactorily.
+          </Text>
+        )}
+
+        <CustomButton
+          title={feedback ? "View Feedback" : "Give Feedback"}
+          onPress={() =>
+            router.push({
+              pathname: "/student/feedback",
+              params: { id: complaint.id },
+            })
+          }
+        />
+      </>
+    )}
+  </View>
+)}
         </ScrollView>
       )}
     </SafeAreaView>
@@ -698,6 +1049,35 @@ const styles = StyleSheet.create({
     padding: 18,
     borderRadius: 12,
     gap: 12,
+  },
+
+  similarState: {
+    backgroundColor: COLORS.white,
+    padding: 18,
+    borderRadius: 10,
+    alignItems: "center",
+    gap: 12,
+  },
+
+  reportedBox: {
+    backgroundColor: "#F0FDF4",
+    borderWidth: 1,
+    borderColor: "#BBF7D0",
+    padding: 15,
+    borderRadius: 10,
+    gap: 8,
+  },
+
+  reportedTitle: {
+    color: COLORS.resolved,
+    fontSize: 16,
+    fontWeight: "bold",
+  },
+
+  reportedText: {
+    color: "#166534",
+    fontSize: 13,
+    lineHeight: 20,
   },
 
   stateContainer: {
