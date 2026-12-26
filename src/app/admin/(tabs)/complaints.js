@@ -1,21 +1,25 @@
-import { useState } from "react";
+
+import { useCallback, useState } from "react";
 
 import {
-    FlatList,
-    Pressable,
-    StyleSheet,
-    Text,
-    TextInput,
-    View,
+  ActivityIndicator,
+  FlatList,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
 } from "react-native";
 
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import { SymbolView } from "expo-symbols";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import ComplaintCard from "../../../components/ComplaintCard";
+import CustomButton from "../../../components/CustomButton";
 import { COLORS } from "../../../constants/colors";
-import { complaints } from "../../../data/complaints";
+import { useAuth } from "../../../context/AuthContext";
+import { getAllComplaints } from "../../../services/complaintService";
 
 const statuses = [
   "All",
@@ -26,37 +30,122 @@ const statuses = [
 
 export default function ManageComplaints() {
   const router = useRouter();
+  const { user } = useAuth();
 
+  const [complaints, setComplaints] = useState([]);
   const [search, setSearch] = useState("");
-  const [selectedStatus, setSelectedStatus] =
-    useState("All");
+  const [selectedStatus, setSelectedStatus] = useState("All");
 
-  const filteredComplaints = complaints.filter(
-    (item) => {
-      const query = search.trim().toLowerCase();
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState("");
+  const [reloadKey, setReloadKey] = useState(0);
 
-      const matchesSearch =
-        item.id.toLowerCase().includes(query) ||
-        item.title.toLowerCase().includes(query) ||
-        item.category.toLowerCase().includes(query) ||
-        item.building.toLowerCase().includes(query) ||
-        item.location.toLowerCase().includes(query);
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
 
-      const matchesStatus =
-        selectedStatus === "All" ||
-        item.status === selectedStatus;
+      async function loadComplaints() {
+        setError("");
 
-      return matchesSearch && matchesStatus;
-    }
+        try {
+          if (
+            !user?.id ||
+            user.role !== "admin" ||
+            user.status !== "Active"
+          ) {
+            if (active) {
+              setComplaints([]);
+              setError(
+                "You are not authorized to access complaints."
+              );
+            }
+
+            return;
+          }
+
+          const data = await getAllComplaints();
+
+          if (active) {
+            setComplaints(data);
+          }
+        } catch (error) {
+          if (active) {
+            setError(
+              "Unable to load complaints. Please try again."
+            );
+          }
+
+          console.warn(
+            "Complaints loading failed:",
+            error.message
+          );
+        } finally {
+          if (active) {
+            setLoading(false);
+            setRefreshing(false);
+          }
+        }
+      }
+
+      loadComplaints();
+
+      return () => {
+        active = false;
+      };
+    }, [
+      user?.id,
+      user?.role,
+      user?.status,
+      reloadKey,
+    ])
   );
+
+  function handleRetry() {
+    setLoading(true);
+    setReloadKey((previous) => previous + 1);
+  }
+
+  function handleRefresh() {
+    if (loading || refreshing) {
+      return;
+    }
+
+    setRefreshing(true);
+    setReloadKey((previous) => previous + 1);
+  }
+
+  function clearFilters() {
+    setSearch("");
+    setSelectedStatus("All");
+  }
+
+  const query = search.trim().toLowerCase();
+
+  const filteredComplaints = complaints.filter((item) => {
+    const matchesSearch = [
+      item.complaintNo,
+      item.id,
+      item.title,
+      item.category,
+      item.building,
+      item.location,
+    ].some((value) =>
+      String(value ?? "").toLowerCase().includes(query)
+    );
+
+    const matchesStatus =
+      selectedStatus === "All" ||
+      item.status === selectedStatus;
+
+    return matchesSearch && matchesStatus;
+  });
 
   return (
     <SafeAreaView
       style={styles.container}
       edges={["top", "left", "right"]}
     >
-      {/* Header */}
-
       <View style={styles.header}>
         <Text style={styles.title}>
           Manage Complaints
@@ -68,9 +157,6 @@ export default function ManageComplaints() {
       </View>
 
       <View style={styles.content}>
-
-        {/* Search Bar */}
-
         <View style={styles.searchBox}>
           <SymbolView
             name={{
@@ -88,11 +174,16 @@ export default function ManageComplaints() {
             placeholderTextColor={COLORS.muted}
             value={search}
             onChangeText={setSearch}
+            autoCapitalize="none"
+            accessibilityLabel="Search complaints"
           />
 
           {search.length > 0 && (
             <Pressable
               onPress={() => setSearch("")}
+              accessibilityRole="button"
+              accessibilityLabel="Clear search"
+              hitSlop={8}
             >
               <SymbolView
                 name={{
@@ -107,8 +198,6 @@ export default function ManageComplaints() {
           )}
         </View>
 
-        {/* Status Filters */}
-
         <View style={styles.filters}>
           {statuses.map((status) => (
             <Pressable
@@ -118,9 +207,11 @@ export default function ManageComplaints() {
                 selectedStatus === status &&
                   styles.activeFilter,
               ]}
-              onPress={() =>
-                setSelectedStatus(status)
-              }
+              onPress={() => setSelectedStatus(status)}
+              accessibilityRole="button"
+              accessibilityState={{
+                selected: selectedStatus === status,
+              }}
             >
               <Text
                 style={[
@@ -135,8 +226,6 @@ export default function ManageComplaints() {
           ))}
         </View>
 
-        {/* Result Count */}
-
         <View style={styles.sectionHeader}>
           <Text style={styles.heading}>
             {selectedStatus === "All"
@@ -144,67 +233,116 @@ export default function ManageComplaints() {
               : `${selectedStatus} Complaints`}
           </Text>
 
+          <Pressable
+            onPress={handleRefresh}
+            disabled={loading || refreshing}
+            accessibilityRole="button"
+            accessibilityLabel="Refresh complaints"
+          >
+            <Text style={styles.refreshText}>
+              {refreshing ? "Refreshing..." : "Refresh"}
+            </Text>
+          </Pressable>
+        </View>
+
+        {!loading && !error && (
           <Text style={styles.resultCount}>
             {filteredComplaints.length}{" "}
             {filteredComplaints.length === 1
               ? "complaint"
-              : "complaints"}
+              : "complaints"}{" "}
+            found
           </Text>
-        </View>
+        )}
 
-        {/* Complaints List */}
-
-        <FlatList
-          data={filteredComplaints}
-          keyExtractor={(item) => item.id}
-          showsVerticalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={styles.listContent}
-          renderItem={({ item }) => (
-            <ComplaintCard
-              complaint={item}
-              onPress={() =>
-                router.push(
-                  `/admin/complaint/${item.id}`
-                )
-              }
+        {loading ? (
+          <View style={styles.emptyCard}>
+            <ActivityIndicator
+              size="large"
+              color={COLORS.secondary}
             />
-          )}
-          ListEmptyComponent={
-            <View style={styles.emptyCard}>
-              <SymbolView
-                name={{
-                  ios: "tray",
-                  android: "inbox",
-                  web: "inbox",
-                }}
-                size={45}
-                tintColor={COLORS.muted}
+
+            <Text style={styles.emptyText}>
+              Loading complaints...
+            </Text>
+          </View>
+        ) : error ? (
+          <View style={styles.emptyCard}>
+            <Text style={styles.emptyTitle}>
+              Unable to Load Complaints
+            </Text>
+
+            <Text style={styles.errorText}>
+              {error}
+            </Text>
+
+            <View style={styles.retryButton}>
+              <CustomButton
+                title="Try Again"
+                onPress={handleRetry}
               />
-
-              <Text style={styles.emptyTitle}>
-                No Complaints Found
-              </Text>
-
-              <Text style={styles.emptyText}>
-                Try changing your search or
-                selected status.
-              </Text>
-
-              <Pressable
-                style={styles.resetButton}
-                onPress={() => {
-                  setSearch("");
-                  setSelectedStatus("All");
-                }}
-              >
-                <Text style={styles.resetText}>
-                  Clear Filters
-                </Text>
-              </Pressable>
             </View>
-          }
-        />
+          </View>
+        ) : (
+          <FlatList
+            data={filteredComplaints}
+            keyExtractor={(item) => item.id}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={styles.listContent}
+            refreshing={refreshing}
+            onRefresh={handleRefresh}
+            renderItem={({ item }) => (
+              <ComplaintCard
+                complaint={item}
+                onPress={() =>
+                  router.push({
+                    pathname: "/admin/complaint/[id]",
+                    params: { id: item.id },
+                  })
+                }
+              />
+            )}
+            ListEmptyComponent={
+              <View style={styles.emptyCard}>
+                <SymbolView
+                  name={{
+                    ios: "tray",
+                    android: "inbox",
+                    web: "inbox",
+                  }}
+                  size={45}
+                  tintColor={COLORS.muted}
+                />
+
+                <Text style={styles.emptyTitle}>
+                  {complaints.length === 0
+                    ? "No Complaints Available"
+                    : "No Complaints Found"}
+                </Text>
+
+                <Text style={styles.emptyText}>
+                  {complaints.length === 0
+                    ? "No campus complaints have been submitted yet."
+                    : "Try changing your search or selected status."}
+                </Text>
+
+                {(search.length > 0 ||
+                  selectedStatus !== "All") && (
+                  <Pressable
+                    style={styles.resetButton}
+                    onPress={clearFilters}
+                    accessibilityRole="button"
+                  >
+                    <Text style={styles.resetText}>
+                      Clear Filters
+                    </Text>
+                  </Pressable>
+                )}
+              </View>
+            }
+          />
+        )}
       </View>
     </SafeAreaView>
   );
@@ -305,9 +443,15 @@ const styles = StyleSheet.create({
     fontWeight: "bold",
   },
 
+  refreshText: {
+    color: COLORS.secondary,
+    fontSize: 14,
+    fontWeight: "600",
+  },
+
   resultCount: {
     color: COLORS.muted,
-    fontSize: 12,
+    fontSize: 13,
   },
 
   listContent: {
@@ -327,6 +471,7 @@ const styles = StyleSheet.create({
     color: COLORS.primary,
     fontSize: 18,
     fontWeight: "bold",
+    textAlign: "center",
   },
 
   emptyText: {
@@ -334,6 +479,18 @@ const styles = StyleSheet.create({
     fontSize: 14,
     textAlign: "center",
     lineHeight: 21,
+  },
+
+  errorText: {
+    color: COLORS.danger,
+    fontSize: 14,
+    textAlign: "center",
+    lineHeight: 21,
+  },
+
+  retryButton: {
+    width: "100%",
+    maxWidth: 300,
   },
 
   resetButton: {
