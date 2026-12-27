@@ -1,4 +1,5 @@
 import { useState } from "react";
+
 import {
   ActivityIndicator,
   Alert,
@@ -13,8 +14,10 @@ import {
 import { SymbolView } from "expo-symbols";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import ProfileAvatar from "../../../components/ProfileAvatar";
 import { COLORS } from "../../../constants/colors";
 import { useAuth } from "../../../context/AuthContext";
+
 
 export default function AdminProfile() {
   const { user, logout } = useAuth();
@@ -49,6 +52,8 @@ export default function AdminProfile() {
     "Manage student account status",
   ];
 
+
+  // Perform account logout
   async function performLogout() {
     if (isLoggingOut) return;
 
@@ -70,6 +75,8 @@ export default function AdminProfile() {
     }
   }
 
+
+  // Confirm before logging out
   function handleLogout() {
     if (Platform.OS === "web") {
       const confirmed = window.confirm(
@@ -100,6 +107,7 @@ export default function AdminProfile() {
     );
   }
 
+
   return (
     <SafeAreaView
       style={styles.container}
@@ -107,10 +115,16 @@ export default function AdminProfile() {
     >
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ flexGrow: 1 }}
+        contentContainerStyle={styles.scrollContent}
       >
+
+        {/* Profile Header */}
+
         <View style={styles.header}>
-          <Text style={styles.title}>
+          <Text
+            style={styles.title}
+            accessibilityRole="header"
+          >
             Admin Profile
           </Text>
 
@@ -119,11 +133,11 @@ export default function AdminProfile() {
           </Text>
 
           <View style={styles.profileRow}>
-            <View style={styles.avatar}>
-              <Text style={styles.avatarText}>
-                {user?.name?.charAt(0).toUpperCase()}
-              </Text>
-            </View>
+
+            <ProfileAvatar
+              key={user?.id}
+              size={88}
+            />
 
             <View style={styles.profileInfo}>
               <Text style={styles.name}>
@@ -134,10 +148,17 @@ export default function AdminProfile() {
                 Campus Administrator
               </Text>
             </View>
+
           </View>
         </View>
 
+
+        {/* Profile Content */}
+
         <View style={styles.content}>
+
+          {/* Account Information */}
+
           <View style={styles.card}>
             <View style={styles.cardHeader}>
               <SymbolView
@@ -150,7 +171,10 @@ export default function AdminProfile() {
                 tintColor={COLORS.primary}
               />
 
-              <Text style={styles.heading}>
+              <Text
+                style={styles.heading}
+                accessibilityRole="header"
+              >
                 Account Information
               </Text>
             </View>
@@ -185,6 +209,9 @@ export default function AdminProfile() {
             </View>
           </View>
 
+
+          {/* Administrator Permissions */}
+
           <View style={styles.card}>
             <View style={styles.cardHeader}>
               <SymbolView
@@ -197,7 +224,10 @@ export default function AdminProfile() {
                 tintColor={COLORS.primary}
               />
 
-              <Text style={styles.heading}>
+              <Text
+                style={styles.heading}
+                accessibilityRole="header"
+              >
                 Admin Permissions
               </Text>
             </View>
@@ -224,6 +254,9 @@ export default function AdminProfile() {
             ))}
           </View>
 
+
+          {/* Account Security */}
+
           <View style={styles.infoBox}>
             <View style={styles.cardHeader}>
               <SymbolView
@@ -249,13 +282,23 @@ export default function AdminProfile() {
             </Text>
           </View>
 
+
+          {/* Logout Button */}
+
           <Pressable
             style={[
               styles.logoutButton,
-              isLoggingOut && { opacity: 0.6 },
+              isLoggingOut && styles.disabledButton,
             ]}
             onPress={handleLogout}
             disabled={isLoggingOut}
+            accessibilityRole="button"
+            accessibilityLabel="Logout"
+            accessibilityHint="Signs you out of your administrator account after confirmation"
+            accessibilityState={{
+              disabled: isLoggingOut,
+              busy: isLoggingOut,
+            }}
           >
             {isLoggingOut ? (
               <ActivityIndicator
@@ -275,9 +318,14 @@ export default function AdminProfile() {
             )}
 
             <Text style={styles.logoutText}>
-              {isLoggingOut ? "Logging Out..." : "Logout"}
+              {isLoggingOut
+                ? "Logging Out..."
+                : "Logout"}
             </Text>
           </Pressable>
+
+
+          {/* Application Footer */}
 
           <View style={styles.footer}>
             <Text style={styles.footerTitle}>
@@ -292,11 +340,13 @@ export default function AdminProfile() {
               Campus Issue Reporter
             </Text>
           </View>
+
         </View>
       </ScrollView>
     </SafeAreaView>
   );
 }
+
 
 const styles = StyleSheet.create({
   container: {
@@ -304,7 +354,12 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.dark,
   },
 
+  scrollContent: {
+    flexGrow: 1,
+  },
+
   header: {
+    backgroundColor: COLORS.dark,
     padding: 20,
     gap: 8,
   },
@@ -323,25 +378,8 @@ const styles = StyleSheet.create({
   profileRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 16,
-    paddingVertical: 16,
-  },
-
-  avatar: {
-    width: 68,
-    height: 68,
-    borderRadius: 34,
-    backgroundColor: COLORS.secondary,
-    justifyContent: "center",
-    alignItems: "center",
-    borderWidth: 2,
-    borderColor: "#5EEAD4",
-  },
-
-  avatarText: {
-    color: COLORS.white,
-    fontSize: 30,
-    fontWeight: "bold",
+    gap: 18,
+    paddingVertical: 18,
   },
 
   profileInfo: {
@@ -484,6 +522,10 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     padding: 15,
     gap: 10,
+  },
+
+  disabledButton: {
+    opacity: 0.6,
   },
 
   logoutText: {

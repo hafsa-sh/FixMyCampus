@@ -1,4 +1,5 @@
 import { useState } from "react";
+
 import {
   ActivityIndicator,
   Alert,
@@ -11,8 +12,11 @@ import {
 } from "react-native";
 
 import { SafeAreaView } from "react-native-safe-area-context";
+
+import ProfileAvatar from "../../../components/ProfileAvatar";
 import { COLORS } from "../../../constants/colors";
 import { useAuth } from "../../../context/AuthContext";
+
 
 export default function StudentProfile() {
   const { user, logout } = useAuth();
@@ -46,6 +50,8 @@ export default function StudentProfile() {
     },
   ];
 
+
+  // Perform account logout
   async function performLogout() {
     if (isLoggingOut) return;
 
@@ -67,6 +73,8 @@ export default function StudentProfile() {
     }
   }
 
+
+  // Confirm before logging out
   function handleLogout() {
     if (Platform.OS === "web") {
       const confirmed = window.confirm(
@@ -97,6 +105,7 @@ export default function StudentProfile() {
     );
   }
 
+
   return (
     <SafeAreaView
       style={styles.container}
@@ -104,10 +113,15 @@ export default function StudentProfile() {
     >
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ flexGrow: 1 }}
+        contentContainerStyle={styles.scrollContent}
       >
+        {/* Profile Header */}
+
         <View style={styles.header}>
-          <Text style={styles.title}>
+          <Text
+            style={styles.title}
+            accessibilityRole="header"
+          >
             My Profile
           </Text>
 
@@ -116,11 +130,11 @@ export default function StudentProfile() {
           </Text>
 
           <View style={styles.profile}>
-            <View style={styles.avatar}>
-              <Text style={styles.avatarText}>
-                {user?.name?.charAt(0).toUpperCase()}
-              </Text>
-            </View>
+
+            <ProfileAvatar
+              key={user?.id}
+              size={88}
+            />
 
             <View style={styles.profileInfo}>
               <Text style={styles.name}>
@@ -131,12 +145,22 @@ export default function StudentProfile() {
                 Authorized Student
               </Text>
             </View>
+
           </View>
         </View>
 
+
+        {/* Profile Content */}
+
         <View style={styles.content}>
+
+          {/* Account Information */}
+
           <View style={styles.card}>
-            <Text style={styles.heading}>
+            <Text
+              style={styles.heading}
+              accessibilityRole="header"
+            >
               Account Information
             </Text>
 
@@ -168,6 +192,9 @@ export default function StudentProfile() {
             </View>
           </View>
 
+
+          {/* Account Assistance */}
+
           <View style={styles.infoBox}>
             <Text style={styles.infoTitle}>
               Need Account Assistance?
@@ -179,13 +206,23 @@ export default function StudentProfile() {
             </Text>
           </View>
 
+
+          {/* Logout Button */}
+
           <Pressable
             style={[
               styles.logoutButton,
-              isLoggingOut && { opacity: 0.6 },
+              isLoggingOut && styles.disabledButton,
             ]}
             onPress={handleLogout}
             disabled={isLoggingOut}
+            accessibilityRole="button"
+            accessibilityLabel="Logout"
+            accessibilityHint="Signs you out of your account after confirmation"
+            accessibilityState={{
+              disabled: isLoggingOut,
+              busy: isLoggingOut,
+            }}
           >
             {isLoggingOut && (
               <ActivityIndicator
@@ -195,9 +232,14 @@ export default function StudentProfile() {
             )}
 
             <Text style={styles.logoutText}>
-              {isLoggingOut ? "Logging Out..." : "Logout"}
+              {isLoggingOut
+                ? "Logging Out..."
+                : "Logout"}
             </Text>
           </Pressable>
+
+
+          {/* Application Footer */}
 
           <View style={styles.footer}>
             <Text style={styles.brand}>
@@ -208,16 +250,22 @@ export default function StudentProfile() {
               Version 1.0.0
             </Text>
           </View>
+
         </View>
       </ScrollView>
     </SafeAreaView>
   );
 }
 
+
 const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: COLORS.dark,
+  },
+
+  scrollContent: {
+    flexGrow: 1,
   },
 
   header: {
@@ -240,28 +288,13 @@ const styles = StyleSheet.create({
   profile: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 16,
-    paddingVertical: 14,
+    gap: 18,
+    paddingVertical: 18,
   },
 
   profileInfo: {
     flex: 1,
     gap: 5,
-  },
-
-  avatar: {
-    width: 65,
-    height: 65,
-    borderRadius: 32.5,
-    backgroundColor: COLORS.secondary,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-
-  avatarText: {
-    color: COLORS.white,
-    fontSize: 28,
-    fontWeight: "bold",
   },
 
   name: {
@@ -365,6 +398,10 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     gap: 10,
+  },
+
+  disabledButton: {
+    opacity: 0.6,
   },
 
   logoutText: {

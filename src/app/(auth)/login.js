@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -29,6 +29,8 @@ export default function LoginScreen() {
   const [showPassword, setShowPassword] = useState(false);
   const [isLoggingIn, setIsLoggingIn] = useState(false);
 
+  const loginRef = useRef(false);
+
   function showAlert(title, message) {
     if (Platform.OS === "web") {
       window.alert(`${title}\n\n${message}`);
@@ -37,8 +39,18 @@ export default function LoginScreen() {
     }
   }
 
+  function handleBack() {
+    if (loginRef.current) return;
+
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace("/");
+    }
+  }
+
   async function handleLogin() {
-    if (isLoggingIn) return;
+    if (loginRef.current) return;
 
     if (!email.trim() || !password.trim()) {
       showAlert("Error", "Please fill all fields.");
@@ -52,13 +64,20 @@ export default function LoginScreen() {
       return;
     }
 
+    loginRef.current = true;
     setIsLoggingIn(true);
 
     try {
-      const result = await login(email, password);
+      const result = await login(
+        email.trim().toLowerCase(),
+        password
+      );
 
       if (!result.success) {
-        showAlert("Login Failed", result.message);
+        showAlert(
+          "Login Failed",
+          result.message || "Unable to sign in."
+        );
         return;
       }
 
@@ -74,6 +93,7 @@ export default function LoginScreen() {
         "Something went wrong. Please try again."
       );
     } finally {
+      loginRef.current = false;
       setIsLoggingIn(false);
     }
   }
@@ -93,28 +113,44 @@ export default function LoginScreen() {
       <StatusBar barStyle="light-content" />
 
       <KeyboardAvoidingView
-        style={{ flex: 1 }}
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
+        style={styles.keyboardContainer}
+        behavior={
+          Platform.OS === "ios"
+            ? "padding"
+            : Platform.OS === "android"
+              ? "height"
+              : undefined
+        }
       >
         <ScrollView
           keyboardShouldPersistTaps="handled"
-          contentContainerStyle={{ flexGrow: 1 }}
+          contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
         >
           <ImageBackground
-            source={require("../../../assets/images/campus.jpg")}
+            source={require("../../../assets/images/campus.png")}
             style={styles.header}
             resizeMode="cover"
           >
             <View style={styles.overlay}>
               <Pressable
-                onPress={() => router.back()}
+                onPress={handleBack}
                 disabled={isLoggingIn}
+                accessibilityRole="button"
+                accessibilityLabel="Back to welcome screen"
+                accessibilityState={{
+                  disabled: isLoggingIn,
+                }}
+                hitSlop={10}
               >
-                <Text style={styles.back}>← Back</Text>
+                <Text style={styles.back}>
+                  ← Back
+                </Text>
               </Pressable>
 
-              <Text style={styles.brand}>FixMyCampus</Text>
+              <Text style={styles.brand}>
+                FixMyCampus
+              </Text>
 
               <Text style={styles.tagline}>
                 Report. Track. Improve.
@@ -123,7 +159,12 @@ export default function LoginScreen() {
           </ImageBackground>
 
           <View style={styles.form}>
-            <Text style={styles.title}>Welcome Back</Text>
+            <Text
+              style={styles.title}
+              accessibilityRole="header"
+            >
+              Welcome Back
+            </Text>
 
             <Text style={styles.subtitle}>
               Sign in to your campus account.
@@ -146,7 +187,20 @@ export default function LoginScreen() {
             />
 
             <Pressable
-              onPress={() => setShowPassword(!showPassword)}
+              onPress={() =>
+                setShowPassword((previous) => !previous)
+              }
+              disabled={isLoggingIn}
+              accessibilityRole="button"
+              accessibilityLabel={
+                showPassword
+                  ? "Hide password"
+                  : "Show password"
+              }
+              accessibilityState={{
+                disabled: isLoggingIn,
+              }}
+              hitSlop={8}
             >
               <Text style={styles.showPassword}>
                 {showPassword
@@ -156,7 +210,12 @@ export default function LoginScreen() {
             </Pressable>
 
             {isLoggingIn ? (
-              <View style={styles.loadingButton}>
+              <View
+                style={styles.loadingButton}
+                accessibilityRole="progressbar"
+                accessibilityLabel="Signing in"
+                accessibilityState={{ busy: true }}
+              >
                 <ActivityIndicator
                   size="small"
                   color={COLORS.white}
@@ -195,31 +254,46 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: COLORS.dark,
   },
+
+  keyboardContainer: {
+    flex: 1,
+  },
+
+  scrollContent: {
+    flexGrow: 1,
+  },
+
   header: {
     height: 230,
   },
+
   overlay: {
     flex: 1,
     backgroundColor: "rgba(8, 30, 40, 0.55)",
     justifyContent: "center",
     padding: 25,
   },
+
   back: {
     color: COLORS.white,
     fontSize: 15,
     marginBottom: 25,
   },
+
   brand: {
     fontSize: 32,
     fontWeight: "bold",
     color: COLORS.white,
   },
+
   tagline: {
     fontSize: 16,
     color: "#E2E8F0",
     marginTop: 8,
   },
+
   form: {
+    flexGrow: 1,
     padding: 25,
     paddingTop: 30,
     paddingBottom: 40,
@@ -228,23 +302,27 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 25,
     marginTop: -25,
   },
+
   title: {
     fontSize: 30,
     fontWeight: "bold",
     color: COLORS.primary,
   },
+
   subtitle: {
     fontSize: 15,
     color: COLORS.muted,
     marginTop: 8,
     marginBottom: 30,
   },
+
   showPassword: {
     color: COLORS.secondary,
     textAlign: "right",
     marginBottom: 22,
     fontWeight: "500",
   },
+
   loadingButton: {
     backgroundColor: COLORS.secondary,
     padding: 15,
@@ -255,23 +333,27 @@ const styles = StyleSheet.create({
     gap: 10,
     opacity: 0.8,
   },
+
   loadingText: {
     color: COLORS.white,
     fontSize: 16,
     fontWeight: "bold",
   },
+
   infoBox: {
     backgroundColor: COLORS.background,
     padding: 15,
     borderRadius: 10,
     marginTop: 30,
   },
+
   infoTitle: {
     fontSize: 14,
     fontWeight: "600",
     color: COLORS.primary,
     marginBottom: 5,
   },
+
   infoText: {
     fontSize: 13,
     color: COLORS.muted,

@@ -592,3 +592,147 @@ ON TABLE
     public.similar_reports,
     public.status_history
 FROM service_role;
+
+-- 14. Profile picture management
+
+-- 14.1. Optional profile picture path
+
+ALTER TABLE public.profiles
+ADD COLUMN IF NOT EXISTS avatar_path TEXT;
+
+
+-- 14.2. Private profile picture storage
+
+INSERT INTO storage.buckets (
+    id,
+    name,
+    public,
+    file_size_limit,
+    allowed_mime_types
+)
+VALUES (
+    'profile-pictures',
+    'profile-pictures',
+    false,
+    5242880,
+    ARRAY['image/jpeg', 'image/png', 'image/webp']
+)
+ON CONFLICT (id) DO NOTHING;
+
+
+-- 14.3. Profile picture storage policies
+
+CREATE POLICY "Users can upload own profile picture"
+ON storage.objects
+FOR INSERT
+TO authenticated
+WITH CHECK (
+    bucket_id = 'profile-pictures'
+    AND (storage.foldername(name))[1] = (SELECT auth.uid())::text
+    AND (
+        public.is_student()
+        OR public.is_admin()
+    )
+);
+
+CREATE POLICY "Users can read own profile pictures"
+ON storage.objects
+FOR SELECT
+TO authenticated
+USING (
+    bucket_id = 'profile-pictures'
+    AND (storage.foldername(name))[1] = (SELECT auth.uid())::text
+    AND (
+        public.is_student()
+        OR public.is_admin()
+    )
+);
+
+-- Profile picture deletion is restricted to controlled
+-- administrative maintenance.
+-- Client-side deletion is disabled to prevent race
+-- conditions between image assignment and deletion.
+
+DROP POLICY IF EXISTS
+    "Users can delete own unlinked profile pictures"
+ON storage.objects;
+
+
+-- 14.4. Secure profile picture update function
+
+CREATE OR REPLACE FUNCTION public.update_profile_avatar(
+    p_avatar_path TEXT
+)
+RETURNS TEXT
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+    v_user_id UUID := auth.uid();
+    v_old_path TEXT;
+BEGIN
+    -- Verify authentication
+    IF v_user_id IS NULL THEN
+        RAISE EXCEPTION 'Authentication required';
+    END IF;
+
+    -- Verify active account and lock profile
+    SELECT avatar_path
+    INTO v_old_path
+    FROM public.profiles
+    WHERE id = v_user_id
+      AND status = 'Active'
+      AND role IN ('student', 'admin')
+    FOR UPDATE;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Unauthorized account';
+    END IF;
+
+    -- Validate new picture if provided
+    IF p_avatar_path IS NOT NULL THEN
+
+        IF length(p_avatar_path) > 500
+           OR btrim(p_avatar_path) = '' THEN
+            RAISE EXCEPTION 'Invalid profile picture path';
+        END IF;
+
+        -- User must own the folder
+        IF (storage.foldername(p_avatar_path))[1]
+           IS DISTINCT FROM v_user_id::TEXT THEN
+            RAISE EXCEPTION 'Invalid picture ownership';
+        END IF;
+
+        -- Picture must exist in correct bucket
+        IF NOT EXISTS (
+            SELECT 1
+            FROM storage.objects
+            WHERE bucket_id = 'profile-pictures'
+              AND name = p_avatar_path
+        ) THEN
+            RAISE EXCEPTION 'Profile picture does not exist';
+        END IF;
+
+    END IF;
+
+    -- Update only the current user's picture
+    UPDATE public.profiles
+    SET avatar_path = p_avatar_path
+    WHERE id = v_user_id;
+
+    -- Return previous path for cleanup
+    RETURN v_old_path;
+END;
+$$;
+
+
+-- 14.5. Restrict function execution permissions
+
+REVOKE ALL
+ON FUNCTION public.update_profile_avatar(TEXT)
+FROM PUBLIC, anon;
+
+GRANT EXECUTE
+ON FUNCTION public.update_profile_avatar(TEXT)
+TO authenticated;
