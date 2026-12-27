@@ -1,4 +1,8 @@
-import { useFocusEffect, useRouter } from "expo-router";
+import {
+  useFocusEffect,
+  useIsFocused,
+  useRouter,
+} from "expo-router";
 import { useCallback, useState } from "react";
 import {
   ActivityIndicator,
@@ -14,11 +18,17 @@ import ComplaintCard from "../../../components/ComplaintCard";
 import StatsCard from "../../../components/StatsCard";
 import { COLORS } from "../../../constants/colors";
 import { useAuth } from "../../../context/AuthContext";
+import useRealtime from "../../../hooks/useRealtime";
 import { getStudentComplaints } from "../../../services/complaintService";
 
 export default function StudentHome() {
   const router = useRouter();
   const { user } = useAuth();
+  const isFocused = useIsFocused();
+
+  const isStudent =
+    user?.role === "student" &&
+    user?.status === "Active";
 
   const [myComplaints, setMyComplaints] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -26,12 +36,23 @@ export default function StudentHome() {
   const [error, setError] = useState("");
   const [reloadKey, setReloadKey] = useState(0);
 
+  const handleRealtimeChange = useCallback(() => {
+    setReloadKey((previous) => previous + 1);
+  }, []);
+
+  useRealtime(
+    "complaints",
+    handleRealtimeChange,
+    isFocused && isStudent && !!user?.id,
+    user?.id ? `student_id=eq.${user.id}` : null
+  );
+
   useFocusEffect(
     useCallback(() => {
       let active = true;
 
       async function loadComplaints() {
-        if (!user?.id) {
+        if (!user?.id || !isStudent) {
           if (active) {
             setMyComplaints([]);
             setLoading(false);
@@ -40,20 +61,24 @@ export default function StudentHome() {
           return;
         }
 
-        setError("");
-
         try {
           const data = await getStudentComplaints(user.id);
 
           if (active) {
             setMyComplaints(data);
+            setError("");
           }
         } catch (error) {
           if (active) {
-            setError("Unable to load complaints. Please try again.");
+            setError(
+              "Unable to load complaints. Please try again."
+            );
           }
 
-          console.error("Complaint loading failed:", error.message);
+          console.error(
+            "Complaint loading failed:",
+            error.message
+          );
         } finally {
           if (active) {
             setLoading(false);
@@ -67,16 +92,19 @@ export default function StudentHome() {
       return () => {
         active = false;
       };
-    }, [user?.id, reloadKey])
+    }, [user?.id, isStudent, reloadKey])
   );
 
   function handleRefresh() {
+    if (refreshing || loading) return;
+
     setRefreshing(true);
     setReloadKey((previous) => previous + 1);
   }
 
   function handleRetry() {
     setLoading(true);
+    setError("");
     setReloadKey((previous) => previous + 1);
   }
 
@@ -231,7 +259,9 @@ export default function StudentHome() {
                     key={item.id}
                     complaint={item}
                     onPress={() =>
-                      router.push(`/student/complaint/${item.id}`)
+                      router.push(
+                        `/student/complaint/${item.id}`
+                      )
                     }
                   />
                 ))

@@ -13,17 +13,20 @@ import {
 
 import {
   useFocusEffect,
+  useIsFocused,
   useLocalSearchParams,
   useRouter,
 } from "expo-router";
-import { getComplaintFeedback } from "../../../services/feedbackService";
 
 import { SafeAreaView } from "react-native-safe-area-context";
 import CustomButton from "../../../components/CustomButton";
 import StatusBadge from "../../../components/StatusBadge";
 import { COLORS } from "../../../constants/colors";
 import { useAuth } from "../../../context/AuthContext";
+import useRealtime from "../../../hooks/useRealtime";
+
 import { getComplaintById } from "../../../services/complaintService";
+import { getComplaintFeedback } from "../../../services/feedbackService";
 import { getComplaintPhotoUrl } from "../../../services/photoService";
 
 import {
@@ -37,8 +40,22 @@ export default function ComplaintDetails() {
   const router = useRouter();
   const { id } = useLocalSearchParams();
   const { user } = useAuth();
+  const isFocused = useIsFocused();
 
   const complaintId = Array.isArray(id) ? id[0] : id;
+
+  const isStudent =
+    user?.role === "student" &&
+    user?.status === "Active";
+
+  const validId =
+    typeof complaintId === "string" &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+      complaintId
+    );
+
+  const realtimeEnabled =
+    isFocused && isStudent && !!user?.id && validId;
 
   const [complaint, setComplaint] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -55,6 +72,7 @@ export default function ComplaintDetails() {
   const [similarError, setSimilarError] = useState("");
   const [similarReloadKey, setSimilarReloadKey] = useState(0);
   const [isReporting, setIsReporting] = useState(false);
+
   const [feedback, setFeedback] = useState(null);
   const [feedbackLoading, setFeedbackLoading] = useState(true);
   const [feedbackError, setFeedbackError] = useState("");
@@ -72,41 +90,79 @@ export default function ComplaintDetails() {
     !!complaint &&
     complaint.id === complaintId &&
     !!user?.id &&
-    user.role === "student" &&
-    user.status === "Active" &&
+    isStudent &&
     !isOwner &&
     complaint.status !== "Resolved";
 
   const canGiveFeedback =
-  !!complaint &&
-  complaint.id === complaintId &&
-  isOwner &&
-  user?.role === "student" &&
-  user?.status === "Active" &&
-  complaint.status === "Resolved";
+    !!complaint &&
+    complaint.id === complaintId &&
+    isOwner &&
+    isStudent &&
+    complaint.status === "Resolved";
+
+  const photoPath =
+    complaint?.id === complaintId
+      ? complaint.photoPath
+      : null;
+
+  // Realtime callbacks
+
+  const handleComplaintChange = useCallback(() => {
+    setReloadKey((previous) => previous + 1);
+  }, []);
+
+  const handleSimilarChange = useCallback(() => {
+    setSimilarReloadKey((previous) => previous + 1);
+  }, []);
+
+  const handleFeedbackChange = useCallback(() => {
+    setFeedbackReloadKey((previous) => previous + 1);
+  }, []);
+
+  // Realtime subscriptions
+
+  useRealtime(
+    "complaints",
+    handleComplaintChange,
+    realtimeEnabled,
+    validId ? `id=eq.${complaintId}` : null
+  );
+
+  useRealtime(
+    "similar_reports",
+    handleSimilarChange,
+    realtimeEnabled && canReportSimilar,
+    validId ? `complaint_id=eq.${complaintId}` : null
+  );
+
+  useRealtime(
+    "feedback",
+    handleFeedbackChange,
+    realtimeEnabled && canGiveFeedback,
+    validId ? `complaint_id=eq.${complaintId}` : null
+  );
+
+  // Load complaint details
+
   useFocusEffect(
     useCallback(() => {
       let active = true;
+
       async function loadComplaint() {
-        setLoading(true);
-        setError("");
-        setComplaint(null);
+        if (!validId || !user?.id || !isStudent) {
+          setComplaint(null);
+          setLoading(false);
+          setError("");
+          return;
+        }
 
         try {
-          const validId =
-            typeof complaintId === "string" &&
-            /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-              complaintId
-            );
-
-          if (!validId || !user?.id) {
-            return;
-          }
-
           const data = await getComplaintById(complaintId);
 
           if (active) {
             setComplaint(data);
+            setError("");
           }
         } catch (error) {
           if (active) {
@@ -131,8 +187,16 @@ export default function ComplaintDetails() {
       return () => {
         active = false;
       };
-    }, [complaintId, user?.id, reloadKey])
+    }, [
+      complaintId,
+      user?.id,
+      isStudent,
+      validId,
+      reloadKey,
+    ])
   );
+
+  // Load attached photo
 
   useFocusEffect(
     useCallback(() => {
@@ -145,9 +209,9 @@ export default function ComplaintDetails() {
       async function loadPhoto() {
         if (
           loading ||
-          !complaint?.photoPath ||
-          complaint.id !== complaintId ||
-          !user?.id
+          !photoPath ||
+          !user?.id ||
+          !isStudent
         ) {
           return;
         }
@@ -155,9 +219,7 @@ export default function ComplaintDetails() {
         setPhotoLoading(true);
 
         try {
-          const url = await getComplaintPhotoUrl(
-            complaint.photoPath
-          );
+          const url = await getComplaintPhotoUrl(photoPath);
 
           if (!url) {
             throw new Error("Photo URL is unavailable.");
@@ -188,13 +250,16 @@ export default function ComplaintDetails() {
         active = false;
       };
     }, [
-      complaint,
+      photoPath,
       complaintId,
       user?.id,
+      isStudent,
       loading,
       photoReloadKey,
     ])
   );
+
+  // Load similar reporting status
 
   useFocusEffect(
     useCallback(() => {
@@ -254,62 +319,68 @@ export default function ComplaintDetails() {
     ])
   );
 
+  // Load feedback status
+
   useFocusEffect(
-  useCallback(() => {
-    let active = true;
+    useCallback(() => {
+      let active = true;
 
-    setFeedback(null);
-    setFeedbackError("");
-    setFeedbackLoading(true);
+      setFeedback(null);
+      setFeedbackError("");
+      setFeedbackLoading(true);
 
-    async function loadFeedbackStatus() {
-      if (loading || !canGiveFeedback) {
-        if (active) {
-          setFeedbackLoading(false);
+      async function loadFeedbackStatus() {
+        if (loading || !canGiveFeedback) {
+          if (active) {
+            setFeedbackLoading(false);
+          }
+
+          return;
         }
-        return;
-      }
 
-      try {
-        const data = await getComplaintFeedback(
-          complaintId,
-          user.id
-        );
-
-        if (active) {
-          setFeedback(data);
-        }
-      } catch (error) {
-        if (active) {
-          setFeedbackError(
-            "Unable to check feedback status."
+        try {
+          const data = await getComplaintFeedback(
+            complaintId,
+            user.id
           );
-        }
 
-        console.error(
-          "Feedback status loading failed:",
-          error.message
-        );
-      } finally {
-        if (active) {
-          setFeedbackLoading(false);
+          if (active) {
+            setFeedback(data);
+          }
+        } catch (error) {
+          if (active) {
+            setFeedbackError(
+              "Unable to check feedback status."
+            );
+          }
+
+          console.error(
+            "Feedback status loading failed:",
+            error.message
+          );
+        } finally {
+          if (active) {
+            setFeedbackLoading(false);
+          }
         }
       }
-    }
 
-    loadFeedbackStatus();
+      loadFeedbackStatus();
 
-    return () => {
-      active = false;
-    };
-  }, [
-    complaintId,
-    user?.id,
-    loading,
-    canGiveFeedback,
-    feedbackReloadKey,
-  ])
-);
+      return () => {
+        active = false;
+      };
+    }, [
+      complaintId,
+      user?.id,
+      loading,
+      canGiveFeedback,
+      feedbackReloadKey,
+    ])
+  );
+
+  // Navigation
+
   function handleBack() {
     if (router.canGoBack()) {
       router.back();
@@ -317,6 +388,8 @@ export default function ComplaintDetails() {
       router.replace("/student/complaints");
     }
   }
+
+  // Cross-platform alert
 
   function showAlert(title, message) {
     if (Platform.OS === "web") {
@@ -326,8 +399,11 @@ export default function ComplaintDetails() {
     }
   }
 
+  // Retry handlers
+
   function handleRetry() {
     setLoading(true);
+    setError("");
     setReloadKey((previous) => previous + 1);
   }
 
@@ -343,6 +419,14 @@ export default function ComplaintDetails() {
     setSimilarLoading(true);
     setSimilarReloadKey((previous) => previous + 1);
   }
+
+  function handleFeedbackRetry() {
+    setFeedbackError("");
+    setFeedbackLoading(true);
+    setFeedbackReloadKey((previous) => previous + 1);
+  }
+
+  // Submit similar report
 
   async function submitSimilarReport() {
     if (
@@ -400,6 +484,8 @@ export default function ComplaintDetails() {
       setIsReporting(false);
     }
   }
+
+  // Similar report confirmation
 
   function handleSimilarReport() {
     if (
@@ -459,10 +545,22 @@ export default function ComplaintDetails() {
 
   const details = complaint
     ? [
-        { label: "Category", value: complaint.category },
-        { label: "Building", value: complaint.building },
-        { label: "Location", value: complaint.location },
-        { label: "Reported On", value: complaint.date },
+        {
+          label: "Category",
+          value: complaint.category,
+        },
+        {
+          label: "Building",
+          value: complaint.building,
+        },
+        {
+          label: "Location",
+          value: complaint.location,
+        },
+        {
+          label: "Reported On",
+          value: complaint.date,
+        },
       ]
     : [];
 
@@ -513,7 +611,9 @@ export default function ComplaintDetails() {
             />
           </View>
         </View>
-      ) : !complaint ? (
+      ) : !complaint ||
+        complaint.id !== complaintId ||
+        !isStudent ? (
         <View style={styles.stateContainer}>
           <Text style={styles.heading}>
             Complaint Not Found
@@ -536,6 +636,8 @@ export default function ComplaintDetails() {
           contentContainerStyle={styles.content}
           showsVerticalScrollIndicator={false}
         >
+          {/* Complaint Information */}
+
           <View style={styles.card}>
             <View style={styles.topRow}>
               <Text style={styles.id}>
@@ -552,7 +654,10 @@ export default function ComplaintDetails() {
             <View style={styles.divider} />
 
             {details.map((item) => (
-              <View key={item.label} style={styles.detail}>
+              <View
+                key={item.label}
+                style={styles.detail}
+              >
                 <Text style={styles.label}>
                   {item.label}
                 </Text>
@@ -573,6 +678,8 @@ export default function ComplaintDetails() {
               {complaint.description}
             </Text>
           </View>
+
+          {/* Attached Photo */}
 
           <View style={styles.card}>
             <Text style={styles.heading}>
@@ -610,7 +717,9 @@ export default function ComplaintDetails() {
                     style={styles.attachedImage}
                     resizeMode="contain"
                     accessibilityLabel="Photo attached to complaint"
-                    onLoad={() => setPhotoLoading(false)}
+                    onLoad={() =>
+                      setPhotoLoading(false)
+                    }
                     onError={() => {
                       setPhotoLoading(false);
 
@@ -646,13 +755,18 @@ export default function ComplaintDetails() {
               )}
           </View>
 
+          {/* Complaint Progress */}
+
           <View style={styles.card}>
             <Text style={styles.heading}>
               Complaint Progress
             </Text>
 
             {statuses.map((status, index) => (
-              <View key={status} style={styles.statusRow}>
+              <View
+                key={status}
+                style={styles.statusRow}
+              >
                 <View
                   style={[
                     styles.circle,
@@ -691,6 +805,8 @@ export default function ComplaintDetails() {
               </View>
             ))}
           </View>
+
+          {/* Similar Issue Reporting */}
 
           {canReportSimilar && (
             <View style={styles.infoBox}>
@@ -761,73 +877,79 @@ export default function ComplaintDetails() {
             </View>
           )}
 
+          {/* Student Feedback */}
+
           {canGiveFeedback && (
-  <View style={styles.card}>
-    <Text style={styles.heading}>
-      {feedback ? "Your Feedback" : "Share Your Feedback"}
-    </Text>
+            <View style={styles.card}>
+              <Text style={styles.heading}>
+                {feedback
+                  ? "Your Feedback"
+                  : "Share Your Feedback"}
+              </Text>
 
-    {feedbackLoading ? (
-      <View style={styles.similarState}>
-        <ActivityIndicator
-          size="small"
-          color={COLORS.secondary}
-        />
+              {feedbackLoading ? (
+                <View style={styles.similarState}>
+                  <ActivityIndicator
+                    size="small"
+                    color={COLORS.secondary}
+                  />
 
-        <Text style={styles.stateText}>
-          Checking feedback status...
-        </Text>
-      </View>
-    ) : feedbackError ? (
-      <View style={styles.similarState}>
-        <Text style={styles.errorText}>
-          {feedbackError}
-        </Text>
+                  <Text style={styles.stateText}>
+                    Checking feedback status...
+                  </Text>
+                </View>
+              ) : feedbackError ? (
+                <View style={styles.similarState}>
+                  <Text style={styles.errorText}>
+                    {feedbackError}
+                  </Text>
 
-        <Pressable
-          style={styles.retryPhotoButton}
-          onPress={() =>
-            setFeedbackReloadKey((previous) => previous + 1)
-          }
-          accessibilityRole="button"
-        >
-          <Text style={styles.retryPhotoText}>
-            Try Again
-          </Text>
-        </Pressable>
-      </View>
-    ) : (
-      <>
-        {feedback ? (
-          <View style={styles.reportedBox}>
-            <Text style={styles.reportedTitle}>
-              ✓ Feedback Submitted
-            </Text>
+                  <Pressable
+                    style={styles.retryPhotoButton}
+                    onPress={handleFeedbackRetry}
+                    accessibilityRole="button"
+                  >
+                    <Text style={styles.retryPhotoText}>
+                      Try Again
+                    </Text>
+                  </Pressable>
+                </View>
+              ) : (
+                <>
+                  {feedback ? (
+                    <View style={styles.reportedBox}>
+                      <Text style={styles.reportedTitle}>
+                        ✓ Feedback Submitted
+                      </Text>
 
-            <Text style={styles.reportedText}>
-              Your rating: {feedback.rating}/5
-            </Text>
-          </View>
-        ) : (
-          <Text style={styles.description}>
-            Tell us whether your issue has been
-            resolved satisfactorily.
-          </Text>
-        )}
+                      <Text style={styles.reportedText}>
+                        Your rating: {feedback.rating}/5
+                      </Text>
+                    </View>
+                  ) : (
+                    <Text style={styles.description}>
+                      Tell us whether your issue has been
+                      resolved satisfactorily.
+                    </Text>
+                  )}
 
-        <CustomButton
-          title={feedback ? "View Feedback" : "Give Feedback"}
-          onPress={() =>
-            router.push({
-              pathname: "/student/feedback",
-              params: { id: complaint.id },
-            })
-          }
-        />
-      </>
-    )}
-  </View>
-)}
+                  <CustomButton
+                    title={
+                      feedback
+                        ? "View Feedback"
+                        : "Give Feedback"
+                    }
+                    onPress={() =>
+                      router.push({
+                        pathname: "/student/feedback",
+                        params: { id: complaint.id },
+                      })
+                    }
+                  />
+                </>
+              )}
+            </View>
+          )}
         </ScrollView>
       )}
     </SafeAreaView>

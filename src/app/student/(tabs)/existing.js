@@ -9,11 +9,16 @@ import {
   View,
 } from "react-native";
 
-import { useFocusEffect, useRouter } from "expo-router";
+import {
+  useFocusEffect,
+  useIsFocused,
+  useRouter,
+} from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 import ComplaintCard from "../../../components/ComplaintCard";
 import { COLORS } from "../../../constants/colors";
 import { useAuth } from "../../../context/AuthContext";
+import useRealtime from "../../../hooks/useRealtime";
 import { getAllComplaints } from "../../../services/complaintService";
 
 const filters = [
@@ -26,6 +31,11 @@ const filters = [
 export default function ExistingReports() {
   const router = useRouter();
   const { user } = useAuth();
+  const isFocused = useIsFocused();
+
+  const isStudent =
+    user?.role === "student" &&
+    user?.status === "Active";
 
   const [complaints, setComplaints] = useState([]);
   const [search, setSearch] = useState("");
@@ -35,25 +45,34 @@ export default function ExistingReports() {
   const [error, setError] = useState("");
   const [reloadKey, setReloadKey] = useState(0);
 
+  const handleRealtimeChange = useCallback(() => {
+    setReloadKey((previous) => previous + 1);
+  }, []);
+
+  useRealtime(
+    "complaints",
+    handleRealtimeChange,
+    isFocused && isStudent && !!user?.id
+  );
+
   useFocusEffect(
     useCallback(() => {
       let active = true;
 
       async function loadComplaints() {
-        if (!user?.id) {
+        if (!user?.id || !isStudent) {
           setComplaints([]);
           setLoading(false);
           setRefreshing(false);
           return;
         }
 
-        setError("");
-
         try {
           const data = await getAllComplaints();
 
           if (active) {
             setComplaints(data);
+            setError("");
           }
         } catch (error) {
           if (active) {
@@ -62,7 +81,10 @@ export default function ExistingReports() {
             );
           }
 
-          console.error("Reports loading failed:", error.message);
+          console.error(
+            "Reports loading failed:",
+            error.message
+          );
         } finally {
           if (active) {
             setLoading(false);
@@ -76,16 +98,19 @@ export default function ExistingReports() {
       return () => {
         active = false;
       };
-    }, [user?.id, reloadKey])
+    }, [user?.id, isStudent, reloadKey])
   );
 
   function handleRefresh() {
+    if (refreshing || loading) return;
+
     setRefreshing(true);
     setReloadKey((previous) => previous + 1);
   }
 
   function handleRetry() {
     setLoading(true);
+    setError("");
     setReloadKey((previous) => previous + 1);
   }
 

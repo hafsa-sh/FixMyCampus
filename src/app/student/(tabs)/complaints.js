@@ -8,12 +8,17 @@ import {
   View,
 } from "react-native";
 
-import { useFocusEffect, useRouter } from "expo-router";
+import {
+  useFocusEffect,
+  useIsFocused,
+  useRouter,
+} from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 import ComplaintCard from "../../../components/ComplaintCard";
 import StatsCard from "../../../components/StatsCard";
 import { COLORS } from "../../../constants/colors";
 import { useAuth } from "../../../context/AuthContext";
+import useRealtime from "../../../hooks/useRealtime";
 import { getStudentComplaints } from "../../../services/complaintService";
 
 const filters = [
@@ -26,6 +31,11 @@ const filters = [
 export default function MyComplaints() {
   const router = useRouter();
   const { user } = useAuth();
+  const isFocused = useIsFocused();
+
+  const isStudent =
+    user?.role === "student" &&
+    user?.status === "Active";
 
   const [myComplaints, setMyComplaints] = useState([]);
   const [selectedStatus, setSelectedStatus] = useState("All");
@@ -34,25 +44,35 @@ export default function MyComplaints() {
   const [error, setError] = useState("");
   const [reloadKey, setReloadKey] = useState(0);
 
+  const handleRealtimeChange = useCallback(() => {
+    setReloadKey((previous) => previous + 1);
+  }, []);
+
+  useRealtime(
+    "complaints",
+    handleRealtimeChange,
+    isFocused && isStudent && !!user?.id,
+    user?.id ? `student_id=eq.${user.id}` : null
+  );
+
   useFocusEffect(
     useCallback(() => {
       let active = true;
 
       async function loadComplaints() {
-        if (!user?.id) {
+        if (!user?.id || !isStudent) {
           setMyComplaints([]);
           setLoading(false);
           setRefreshing(false);
           return;
         }
 
-        setError("");
-
         try {
           const data = await getStudentComplaints(user.id);
 
           if (active) {
             setMyComplaints(data);
+            setError("");
           }
         } catch (error) {
           if (active) {
@@ -78,16 +98,19 @@ export default function MyComplaints() {
       return () => {
         active = false;
       };
-    }, [user?.id, reloadKey])
+    }, [user?.id, isStudent, reloadKey])
   );
 
   function handleRefresh() {
+    if (refreshing || loading) return;
+
     setRefreshing(true);
     setReloadKey((previous) => previous + 1);
   }
 
   function handleRetry() {
     setLoading(true);
+    setError("");
     setReloadKey((previous) => previous + 1);
   }
 

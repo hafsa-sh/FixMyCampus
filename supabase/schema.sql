@@ -435,6 +435,16 @@ BEGIN
         RAISE EXCEPTION 'Remarks are required';
     END IF;
 
+    -- Backend maximum length validation
+
+    IF CHAR_LENGTH(TRIM(p_staff_name)) > 100 THEN
+        RAISE EXCEPTION 'Staff name cannot exceed 100 characters';
+    END IF;
+
+    IF CHAR_LENGTH(TRIM(p_remarks)) > 1000 THEN
+        RAISE EXCEPTION 'Remarks cannot exceed 1000 characters';
+    END IF;
+
     IF p_new_status = 'Resolved'
        AND p_verified IS NOT TRUE THEN
         RAISE EXCEPTION 'Maintenance verification is required';
@@ -476,11 +486,34 @@ GRANT EXECUTE ON FUNCTION public.update_complaint_status(
 )
 TO authenticated;
 
-
 -- 12. REALTIME CONFIGURATION
 
-ALTER PUBLICATION supabase_realtime
-ADD TABLE public.profiles;
+DO $$
+DECLARE
+    table_name TEXT;
+BEGIN
+    FOREACH table_name IN ARRAY ARRAY[
+        'profiles',
+        'complaints',
+        'feedback',
+        'similar_reports',
+        'status_history'
+    ]
+    LOOP
+        IF NOT EXISTS (
+            SELECT 1
+            FROM pg_publication_tables
+            WHERE pubname = 'supabase_realtime'
+              AND schemaname = 'public'
+              AND tablename = table_name
+        ) THEN
+            EXECUTE format(
+                'ALTER PUBLICATION supabase_realtime ADD TABLE public.%I',
+                table_name
+            );
+        END IF;
+    END LOOP;
+END $$;
 
 
 -- 13. Complaint photo storage
@@ -544,3 +577,18 @@ USING (
         WHERE c.photo_path = storage.objects.name
     )
 );
+
+-- Service role permissions for secure student registration
+GRANT SELECT, INSERT
+ON public.profiles
+TO service_role;
+
+-- Restrict unnecessary service role permissions
+REVOKE REFERENCES, TRIGGER, TRUNCATE
+ON TABLE
+    public.profiles,
+    public.complaints,
+    public.feedback,
+    public.similar_reports,
+    public.status_history
+FROM service_role;

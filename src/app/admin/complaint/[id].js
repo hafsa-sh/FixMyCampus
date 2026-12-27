@@ -1,4 +1,3 @@
-
 import { useCallback, useState } from "react";
 
 import {
@@ -22,6 +21,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { COLORS } from "../../../constants/colors";
 import { useAuth } from "../../../context/AuthContext";
+import useRealtime from "../../../hooks/useRealtime";
 
 import { getComplaintById } from "../../../services/complaintService";
 import { getComplaintPhotoUrl } from "../../../services/photoService";
@@ -104,6 +104,8 @@ export default function AdminComplaintDetails() {
 
   const complaintId = Array.isArray(id) ? id[0] : id;
 
+  const [isFocused, setIsFocused] = useState(false);
+
   const [complaint, setComplaint] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -128,6 +130,10 @@ export default function AdminComplaintDetails() {
     user.role === "admin" &&
     user.status === "Active";
 
+  const validId =
+    typeof complaintId === "string" &&
+    uuidPattern.test(complaintId);
+
   const currentComplaint =
     isAdmin && complaint?.id === complaintId
       ? complaint
@@ -136,24 +142,106 @@ export default function AdminComplaintDetails() {
   const photoPath = currentComplaint?.photoPath;
   const studentId = currentComplaint?.studentId;
 
+  const realtimeEnabled =
+    isFocused && isAdmin && validId;
+
+  const complaintFilter = validId
+    ? `complaint_id=eq.${complaintId}`
+    : null;
+
+  // Track screen focus
+
+  useFocusEffect(
+    useCallback(() => {
+      setIsFocused(true);
+
+      return () => {
+        setIsFocused(false);
+      };
+    }, [])
+  );
+
+  // Realtime callbacks
+
+  const handleComplaintChange = useCallback(() => {
+    setReloadKey((previous) => previous + 1);
+    setExtraReloadKey((previous) => previous + 1);
+  }, []);
+
+  const handleExtraChange = useCallback(() => {
+    setExtraReloadKey((previous) => previous + 1);
+  }, []);
+
+  // Subscribe to complaint changes
+
+  useRealtime(
+    "complaints",
+    handleComplaintChange,
+    realtimeEnabled,
+    validId ? `id=eq.${complaintId}` : null
+  );
+
+  // Subscribe to reporter profile changes
+
+  useRealtime(
+    "profiles",
+    handleExtraChange,
+    realtimeEnabled && !!studentId,
+    studentId ? `id=eq.${studentId}` : null
+  );
+
+  // Subscribe to similar reports
+
+  useRealtime(
+    "similar_reports",
+    handleExtraChange,
+    realtimeEnabled,
+    complaintFilter
+  );
+
+  // Subscribe to student feedback
+
+  useRealtime(
+    "feedback",
+    handleExtraChange,
+    realtimeEnabled,
+    complaintFilter
+  );
+
+  // Subscribe to status history
+
+  useRealtime(
+    "status_history",
+    handleExtraChange,
+    realtimeEnabled,
+    complaintFilter
+  );
+
+  // Load complaint details
+
   useFocusEffect(
     useCallback(() => {
       let active = true;
 
       async function loadComplaint() {
-        setLoading(true);
-        setError("");
-        setComplaint(null);
-
         try {
           if (!isAdmin) {
-            throw new Error("Unauthorized access.");
+            if (active) {
+              setComplaint(null);
+              setError(
+                "You are not authorized to view this complaint."
+              );
+            }
+
+            return;
           }
 
-          if (
-            !complaintId ||
-            !uuidPattern.test(complaintId)
-          ) {
+          if (!validId) {
+            if (active) {
+              setComplaint(null);
+              setError("");
+            }
+
             return;
           }
 
@@ -161,13 +249,12 @@ export default function AdminComplaintDetails() {
 
           if (active) {
             setComplaint(data);
+            setError("");
           }
         } catch (error) {
           if (active) {
             setError(
-              !isAdmin
-                ? "You are not authorized to view this complaint."
-                : "Unable to load complaint details."
+              "Unable to load complaint details."
             );
           }
 
@@ -187,17 +274,21 @@ export default function AdminComplaintDetails() {
       return () => {
         active = false;
       };
-    }, [complaintId, user?.id, isAdmin, reloadKey])
+    }, [
+      complaintId,
+      user?.id,
+      isAdmin,
+      validId,
+      reloadKey,
+    ])
   );
+
+  // Load additional complaint information
 
   useFocusEffect(
     useCallback(() => {
       let active = true;
 
-      setReporter(null);
-      setSimilarCount(null);
-      setFeedback(null);
-      setHistory([]);
       setExtraErrors({});
       setExtraLoading(true);
 
@@ -205,8 +296,12 @@ export default function AdminComplaintDetails() {
         loading ||
         !isAdmin ||
         !studentId ||
-        !complaintId
+        !validId
       ) {
+        setReporter(null);
+        setSimilarCount(null);
+        setFeedback(null);
+        setHistory([]);
         setExtraLoading(false);
 
         return () => {
@@ -229,6 +324,8 @@ export default function AdminComplaintDetails() {
         if (results[0].status === "fulfilled") {
           setReporter(results[0].value);
         } else {
+          setReporter(null);
+
           errors.reporter =
             "Unable to load reporter information.";
         }
@@ -236,6 +333,8 @@ export default function AdminComplaintDetails() {
         if (results[1].status === "fulfilled") {
           setSimilarCount(results[1].value);
         } else {
+          setSimilarCount(null);
+
           errors.similar =
             "Unable to load similar reports count.";
         }
@@ -243,6 +342,8 @@ export default function AdminComplaintDetails() {
         if (results[2].status === "fulfilled") {
           setFeedback(results[2].value);
         } else {
+          setFeedback(null);
+
           errors.feedback =
             "Unable to load student feedback.";
         }
@@ -250,6 +351,8 @@ export default function AdminComplaintDetails() {
         if (results[3].status === "fulfilled") {
           setHistory(results[3].value);
         } else {
+          setHistory([]);
+
           errors.history =
             "Unable to load status history.";
         }
@@ -268,10 +371,13 @@ export default function AdminComplaintDetails() {
       studentId,
       user?.id,
       isAdmin,
+      validId,
       loading,
       extraReloadKey,
     ])
   );
+
+  // Load complaint photo separately
 
   useFocusEffect(
     useCallback(() => {
@@ -295,14 +401,18 @@ export default function AdminComplaintDetails() {
 
           if (active) {
             if (!url) {
-              setPhotoError("Complaint photo is unavailable.");
+              setPhotoError(
+                "Complaint photo is unavailable."
+              );
             } else {
               setPhotoUrl(url);
             }
           }
         } catch (error) {
           if (active) {
-            setPhotoError("Unable to load complaint photo.");
+            setPhotoError(
+              "Unable to load complaint photo."
+            );
           }
 
           console.warn(
@@ -331,6 +441,8 @@ export default function AdminComplaintDetails() {
     ])
   );
 
+  // Back navigation
+
   function handleBack() {
     if (router.canGoBack()) {
       router.back();
@@ -339,15 +451,23 @@ export default function AdminComplaintDetails() {
     }
   }
 
+  // Retry complaint loading
+
   function handleRetry() {
     setLoading(true);
+    setError("");
     setReloadKey((previous) => previous + 1);
   }
 
+  // Retry additional information
+
   function handleExtraRetry() {
     setExtraLoading(true);
+    setExtraErrors({});
     setExtraReloadKey((previous) => previous + 1);
   }
+
+  // Retry photo loading
 
   function handlePhotoRetry() {
     setPhotoUrl(null);
@@ -355,6 +475,8 @@ export default function AdminComplaintDetails() {
     setPhotoLoading(true);
     setPhotoReloadKey((previous) => previous + 1);
   }
+
+  // Current complaint progress
 
   const currentStatusIndex = statuses.indexOf(
     currentComplaint?.status
@@ -373,6 +495,8 @@ export default function AdminComplaintDetails() {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ flexGrow: 1 }}
       >
+        {/* Header */}
+
         <View style={styles.header}>
           <Pressable
             style={styles.backButton}
@@ -405,7 +529,9 @@ export default function AdminComplaintDetails() {
         <View style={styles.content}>
           {loading ? (
             <View style={styles.card}>
-              <LoadingSection message="Loading complaint details..." />
+              <LoadingSection
+                message="Loading complaint details..."
+              />
             </View>
           ) : error ? (
             <View style={styles.card}>
@@ -437,6 +563,8 @@ export default function AdminComplaintDetails() {
             </View>
           ) : (
             <>
+              {/* Complaint Information */}
+
               <View style={styles.card}>
                 <View style={styles.cardHeader}>
                   <Text style={styles.complaintId}>
@@ -469,12 +597,16 @@ export default function AdminComplaintDetails() {
 
                 <DetailRow
                   label="Reported On"
-                  value={formatDate(currentComplaint.createdAt)}
+                  value={formatDate(
+                    currentComplaint.createdAt
+                  )}
                 />
 
                 <DetailRow
                   label="Last Updated"
-                  value={formatDate(currentComplaint.updatedAt)}
+                  value={formatDate(
+                    currentComplaint.updatedAt
+                  )}
                 />
 
                 <View style={styles.descriptionBox}>
@@ -488,13 +620,17 @@ export default function AdminComplaintDetails() {
                 </View>
               </View>
 
+              {/* Reporter Information */}
+
               <View style={styles.card}>
                 <Text style={styles.heading}>
                   Reporter Information
                 </Text>
 
                 {extraLoading ? (
-                  <LoadingSection message="Loading reporter..." />
+                  <LoadingSection
+                    message="Loading reporter..."
+                  />
                 ) : extraErrors.reporter ? (
                   <ErrorSection
                     message={extraErrors.reporter}
@@ -539,6 +675,8 @@ export default function AdminComplaintDetails() {
                 )}
               </View>
 
+              {/* Complaint Photo */}
+
               <View style={styles.card}>
                 <Text style={styles.heading}>
                   Complaint Photo
@@ -561,7 +699,9 @@ export default function AdminComplaintDetails() {
                     </Text>
                   </View>
                 ) : photoLoading ? (
-                  <LoadingSection message="Loading complaint photo..." />
+                  <LoadingSection
+                    message="Loading complaint photo..."
+                  />
                 ) : photoError ? (
                   <ErrorSection
                     message={photoError}
@@ -580,9 +720,13 @@ export default function AdminComplaintDetails() {
                     }}
                   />
                 ) : (
-                  <LoadingSection message="Preparing complaint photo..." />
+                  <LoadingSection
+                    message="Preparing complaint photo..."
+                  />
                 )}
               </View>
+
+              {/* Similar Reports */}
 
               <View style={styles.card}>
                 <Text style={styles.heading}>
@@ -590,7 +734,9 @@ export default function AdminComplaintDetails() {
                 </Text>
 
                 {extraLoading ? (
-                  <LoadingSection message="Loading similar reports..." />
+                  <LoadingSection
+                    message="Loading similar reports..."
+                  />
                 ) : extraErrors.similar ? (
                   <ErrorSection
                     message={extraErrors.similar}
@@ -622,6 +768,8 @@ export default function AdminComplaintDetails() {
                   </View>
                 )}
               </View>
+
+              {/* Complaint Progress */}
 
               <View style={styles.card}>
                 <Text style={styles.heading}>
@@ -678,13 +826,17 @@ export default function AdminComplaintDetails() {
                 })}
               </View>
 
+              {/* Status History */}
+
               <View style={styles.card}>
                 <Text style={styles.heading}>
                   Status History
                 </Text>
 
                 {extraLoading ? (
-                  <LoadingSection message="Loading status history..." />
+                  <LoadingSection
+                    message="Loading status history..."
+                  />
                 ) : extraErrors.history ? (
                   <ErrorSection
                     message={extraErrors.history}
@@ -701,7 +853,9 @@ export default function AdminComplaintDetails() {
                       style={styles.historyItem}
                     >
                       <View style={styles.historyHeader}>
-                        <Text style={styles.historyTransition}>
+                        <Text
+                          style={styles.historyTransition}
+                        >
                           {item.old_status} → {item.new_status}
                         </Text>
 
@@ -743,13 +897,17 @@ export default function AdminComplaintDetails() {
                 )}
               </View>
 
+              {/* Student Feedback */}
+
               <View style={styles.card}>
                 <Text style={styles.heading}>
                   Student Feedback
                 </Text>
 
                 {extraLoading ? (
-                  <LoadingSection message="Loading student feedback..." />
+                  <LoadingSection
+                    message="Loading student feedback..."
+                  />
                 ) : extraErrors.feedback ? (
                   <ErrorSection
                     message={extraErrors.feedback}
@@ -805,6 +963,8 @@ export default function AdminComplaintDetails() {
                 )}
               </View>
 
+              {/* Maintenance Verification */}
+
               {currentComplaint.status !== "Resolved" ? (
                 <>
                   <View style={styles.infoBox}>
@@ -859,11 +1019,13 @@ export default function AdminComplaintDetails() {
                       This complaint has been resolved.
                     </Text>
 
-                    {resolution?.verified && (
-                      <Text style={styles.infoText}>
-                        Maintenance verified by admin.
-                      </Text>
-                    )}
+                    {!extraLoading &&
+                      !extraErrors.history &&
+                      resolution?.verified && (
+                        <Text style={styles.infoText}>
+                          Maintenance verified by admin.
+                        </Text>
+                      )}
                   </View>
                 </View>
               )}

@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 
 import {
+  ActivityIndicator,
   FlatList,
   Pressable,
   StyleSheet,
@@ -9,13 +10,16 @@ import {
   View,
 } from "react-native";
 
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import { SymbolView } from "expo-symbols";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { COLORS } from "../../../constants/colors";
-import { students } from "../../../data/students";
+import { useAuth } from "../../../context/AuthContext";
+import useRealtime from "../../../hooks/useRealtime";
+import { getAllStudents } from "../../../services/studentService";
 
+import CustomButton from "../../../components/CustomButton";
 import StatsCard from "../../../components/StatsCard";
 import StudentCard from "../../../components/StudentCard";
 
@@ -23,11 +27,121 @@ const statuses = ["All", "Active", "Inactive"];
 
 export default function ManageStudents() {
   const router = useRouter();
+  const { user } = useAuth();
 
+  const isAdmin =
+    user?.role === "admin" &&
+    user?.status === "Active";
+
+  const [isFocused, setIsFocused] = useState(false);
+
+  const [students, setStudents] = useState([]);
   const [search, setSearch] = useState("");
+  const [selectedStatus, setSelectedStatus] = useState("All");
 
-  const [selectedStatus, setSelectedStatus] =
-    useState("All");
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState("");
+  const [reloadKey, setReloadKey] = useState(0);
+
+  // Track screen focus
+
+  useFocusEffect(
+    useCallback(() => {
+      setIsFocused(true);
+
+      return () => {
+        setIsFocused(false);
+      };
+    }, [])
+  );
+
+  // Realtime callback
+
+  const handleRealtimeChange = useCallback(() => {
+    setReloadKey((previous) => previous + 1);
+  }, []);
+
+  // Subscribe to student profile changes
+
+  useRealtime(
+    "profiles",
+    handleRealtimeChange,
+    isFocused && isAdmin && !!user?.id,
+    "role=eq.student"
+  );
+
+  // Load student records
+
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+
+      async function loadStudents() {
+        try {
+          if (!user?.id || !isAdmin) {
+            if (active) {
+              setStudents([]);
+              setError(
+                "You are not authorized to access students."
+              );
+            }
+
+            return;
+          }
+
+          const data = await getAllStudents();
+
+          if (active) {
+            setStudents(data);
+            setError("");
+          }
+        } catch (err) {
+          console.error("Load students error:", err);
+
+          if (active) {
+            setError(
+              "Unable to load students. Please try again."
+            );
+          }
+        } finally {
+          if (active) {
+            setLoading(false);
+            setRefreshing(false);
+          }
+        }
+      }
+
+      loadStudents();
+
+      return () => {
+        active = false;
+      };
+    }, [
+      user?.id,
+      isAdmin,
+      reloadKey,
+    ])
+  );
+
+  // Retry failed request
+
+  function handleRetry() {
+    setLoading(true);
+    setError("");
+    setReloadKey((previous) => previous + 1);
+  }
+
+  // Manual refresh
+
+  function handleRefresh() {
+    if (loading || refreshing) {
+      return;
+    }
+
+    setRefreshing(true);
+    setReloadKey((previous) => previous + 1);
+  }
 
   // Student statistics
 
@@ -43,14 +157,19 @@ export default function ManageStudents() {
 
   // Search and filter students
 
-  const filteredStudents = students.filter((item) => {
-    const searchText = search.trim().toLowerCase();
+  const searchText = search.trim().toLowerCase();
 
-    const matchesSearch =
-      item.name.toLowerCase().includes(searchText) ||
-      item.rollNo.toLowerCase().includes(searchText) ||
-      item.email.toLowerCase().includes(searchText) ||
-      item.department.toLowerCase().includes(searchText);
+  const filteredStudents = students.filter((item) => {
+    const matchesSearch = [
+      item.name,
+      item.rollNo,
+      item.email,
+      item.department,
+    ].some((value) =>
+      String(value ?? "")
+        .toLowerCase()
+        .includes(searchText)
+    );
 
     const matchesStatus =
       selectedStatus === "All" ||
@@ -58,6 +177,8 @@ export default function ManageStudents() {
 
     return matchesSearch && matchesStatus;
   });
+
+  // Reset search and filters
 
   function clearFilters() {
     setSearch("");
@@ -82,192 +203,283 @@ export default function ManageStudents() {
       </View>
 
       <View style={styles.content}>
-        <FlatList
-          data={filteredStudents}
-          keyExtractor={(item) => item.id.toString()}
-          showsVerticalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={styles.listContent}
+        {loading ? (
+          <View style={styles.centerBox}>
+            <ActivityIndicator
+              size="large"
+              color={COLORS.secondary}
+            />
 
-          ListHeaderComponent={
-            <View style={styles.listHeader}>
+            <Text style={styles.loadingText}>
+              Loading students...
+            </Text>
+          </View>
+        ) : error ? (
+          <View style={styles.centerBox}>
+            <SymbolView
+              name={{
+                ios: "exclamationmark.triangle",
+                android: "warning",
+                web: "warning",
+              }}
+              size={48}
+              tintColor={COLORS.danger}
+            />
 
-              {/* Student Statistics */}
+            <Text style={styles.emptyTitle}>
+              Unable to Load Students
+            </Text>
 
-              <View style={styles.statsRow}>
-                <StatsCard
-                  title="Total"
-                  count={totalStudents}
-                  color={COLORS.primary}
-                />
+            <Text style={styles.emptyText}>
+              {error}
+            </Text>
 
-                <StatsCard
-                  title="Active"
-                  count={activeStudents}
-                  color={COLORS.resolved}
-                />
+            <View style={styles.retryButton}>
+              <CustomButton
+                title="Retry"
+                onPress={handleRetry}
+              />
+            </View>
+          </View>
+        ) : (
+          <FlatList
+            data={filteredStudents}
+            keyExtractor={(item) => item.id}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={styles.listContent}
+            refreshing={refreshing}
+            onRefresh={handleRefresh}
+            ListHeaderComponent={
+              <View style={styles.listHeader}>
+                {/* Student Statistics */}
 
-                <StatsCard
-                  title="Inactive"
-                  count={inactiveStudents}
-                  color={COLORS.danger}
-                />
-              </View>
+                <View style={styles.statsRow}>
+                  <StatsCard
+                    title="Total"
+                    count={totalStudents}
+                    color={COLORS.primary}
+                  />
 
-              {/* Register Student Button */}
+                  <StatsCard
+                    title="Active"
+                    count={activeStudents}
+                    color={COLORS.resolved}
+                  />
 
-              <Pressable
-                style={styles.registerButton}
-                onPress={() =>
-                  router.push("/admin/register-student")
-                }
-              >
-                <SymbolView
-                  name={{
-                    ios: "person.badge.plus",
-                    android: "person_add",
-                    web: "person_add",
-                  }}
-                  size={24}
-                  tintColor={COLORS.white}
-                />
+                  <StatsCard
+                    title="Inactive"
+                    count={inactiveStudents}
+                    color={COLORS.danger}
+                  />
+                </View>
 
-                <Text style={styles.registerText}>
-                  Register New Student
-                </Text>
-              </Pressable>
+                {/* Register Student Button */}
 
-              {/* Search Bar */}
+                <Pressable
+                  style={styles.registerButton}
+                  onPress={() =>
+                    router.push("/admin/register-student")
+                  }
+                  accessibilityRole="button"
+                  accessibilityLabel="Register new student"
+                >
+                  <SymbolView
+                    name={{
+                      ios: "person.badge.plus",
+                      android: "person_add",
+                      web: "person_add",
+                    }}
+                    size={24}
+                    tintColor={COLORS.white}
+                  />
 
-              <View style={styles.searchBox}>
-                <SymbolView
-                  name={{
-                    ios: "magnifyingglass",
-                    android: "search",
-                    web: "search",
-                  }}
-                  size={23}
-                  tintColor={COLORS.muted}
-                />
+                  <Text style={styles.registerText}>
+                    Register New Student
+                  </Text>
+                </Pressable>
 
-                <TextInput
-                  style={styles.searchInput}
-                  placeholder="Search name, roll no, email..."
-                  placeholderTextColor={COLORS.muted}
-                  value={search}
-                  onChangeText={setSearch}
-                  autoCapitalize="none"
-                />
+                {/* Search Bar */}
 
-                {search.length > 0 && (
-                  <Pressable
-                    onPress={() => setSearch("")}
-                  >
-                    <SymbolView
-                      name={{
-                        ios: "xmark.circle.fill",
-                        android: "cancel",
-                        web: "cancel",
-                      }}
-                      size={22}
-                      tintColor={COLORS.muted}
-                    />
-                  </Pressable>
-                )}
-              </View>
+                <View style={styles.searchBox}>
+                  <SymbolView
+                    name={{
+                      ios: "magnifyingglass",
+                      android: "search",
+                      web: "search",
+                    }}
+                    size={23}
+                    tintColor={COLORS.muted}
+                  />
 
-              {/* Status Filters */}
+                  <TextInput
+                    style={styles.searchInput}
+                    placeholder="Search name, roll no, email..."
+                    placeholderTextColor={COLORS.muted}
+                    value={search}
+                    onChangeText={setSearch}
+                    autoCapitalize="none"
+                    accessibilityLabel="Search students"
+                  />
 
-              <View style={styles.filterRow}>
-                {statuses.map((status) => (
-                  <Pressable
-                    key={status}
-                    style={[
-                      styles.filterButton,
-                      selectedStatus === status &&
-                        styles.selectedFilter,
-                    ]}
-                    onPress={() =>
-                      setSelectedStatus(status)
-                    }
-                  >
-                    <Text
-                      style={[
-                        styles.filterText,
-                        selectedStatus === status &&
-                          styles.selectedFilterText,
-                      ]}
+                  {search.length > 0 && (
+                    <Pressable
+                      onPress={() => setSearch("")}
+                      accessibilityRole="button"
+                      accessibilityLabel="Clear search"
+                      hitSlop={8}
                     >
-                      {status}
+                      <SymbolView
+                        name={{
+                          ios: "xmark.circle.fill",
+                          android: "cancel",
+                          web: "cancel",
+                        }}
+                        size={22}
+                        tintColor={COLORS.muted}
+                      />
+                    </Pressable>
+                  )}
+                </View>
+
+                {/* Status Filters */}
+
+                <View style={styles.filterRow}>
+                  {statuses.map((status) => (
+                    <Pressable
+                      key={status}
+                      style={[
+                        styles.filterButton,
+                        selectedStatus === status &&
+                          styles.selectedFilter,
+                      ]}
+                      onPress={() =>
+                        setSelectedStatus(status)
+                      }
+                      accessibilityRole="button"
+                      accessibilityState={{
+                        selected: selectedStatus === status,
+                      }}
+                    >
+                      <Text
+                        style={[
+                          styles.filterText,
+                          selectedStatus === status &&
+                            styles.selectedFilterText,
+                        ]}
+                      >
+                        {status}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+
+                {/* Results Heading */}
+
+                <View style={styles.resultsHeader}>
+                  <Text style={styles.heading}>
+                    {selectedStatus === "All"
+                      ? "All Students"
+                      : `${selectedStatus} Students`}
+                  </Text>
+
+                  <Pressable
+                    style={styles.refreshButton}
+                    onPress={handleRefresh}
+                    disabled={refreshing}
+                    accessibilityRole="button"
+                    accessibilityLabel="Refresh students"
+                  >
+                    {refreshing ? (
+                      <ActivityIndicator
+                        size="small"
+                        color={COLORS.secondary}
+                      />
+                    ) : (
+                      <SymbolView
+                        name={{
+                          ios: "arrow.clockwise",
+                          android: "refresh",
+                          web: "refresh",
+                        }}
+                        size={19}
+                        tintColor={COLORS.secondary}
+                      />
+                    )}
+
+                    <Text style={styles.refreshText}>
+                      {refreshing
+                        ? "Refreshing..."
+                        : "Refresh"}
                     </Text>
                   </Pressable>
-                ))}
-              </View>
-
-              {/* Results Heading */}
-
-              <View style={styles.resultsHeader}>
-                <Text style={styles.heading}>
-                  {selectedStatus === "All"
-                    ? "All Students"
-                    : `${selectedStatus} Students`}
-                </Text>
+                </View>
 
                 <Text style={styles.resultCount}>
                   {filteredStudents.length} results
                 </Text>
               </View>
+            }
 
-            </View>
-          }
+            /* Student Cards */
 
-          /* Student Cards */
-
-          renderItem={({ item }) => (
-            <StudentCard
-              student={item}
-              onPress={() =>
-                router.push(
-                  `/admin/student-details/${item.id}`
-                )
-              }
-            />
-          )}
-
-          /* Empty State */
-
-          ListEmptyComponent={
-            <View style={styles.emptyBox}>
-              <SymbolView
-                name={{
-                  ios: "person.crop.circle.badge.questionmark",
-                  android: "person_search",
-                  web: "person_search",
-                }}
-                size={48}
-                tintColor={COLORS.muted}
+            renderItem={({ item }) => (
+              <StudentCard
+                student={item}
+                onPress={() =>
+                  router.push({
+                    pathname:
+                      "/admin/student-details/[id]",
+                    params: {
+                      id: item.id,
+                    },
+                  })
+                }
               />
+            )}
 
-              <Text style={styles.emptyTitle}>
-                No Students Found
-              </Text>
+            /* Empty State */
 
-              <Text style={styles.emptyText}>
-                No students match your search or
-                selected filter.
-              </Text>
+            ListEmptyComponent={
+              <View style={styles.emptyBox}>
+                <SymbolView
+                  name={{
+                    ios: "person.crop.circle.badge.questionmark",
+                    android: "person_search",
+                    web: "person_search",
+                  }}
+                  size={48}
+                  tintColor={COLORS.muted}
+                />
 
-              <Pressable
-                style={styles.clearButton}
-                onPress={clearFilters}
-              >
-                <Text style={styles.clearText}>
-                  Clear Filters
+                <Text style={styles.emptyTitle}>
+                  {students.length === 0
+                    ? "No Registered Students"
+                    : "No Students Found"}
                 </Text>
-              </Pressable>
-            </View>
-          }
-        />
+
+                <Text style={styles.emptyText}>
+                  {students.length === 0
+                    ? "No student accounts have been registered yet."
+                    : "No students match your search or selected filter."}
+                </Text>
+
+                {(search.length > 0 ||
+                  selectedStatus !== "All") && (
+                  <Pressable
+                    style={styles.clearButton}
+                    onPress={clearFilters}
+                    accessibilityRole="button"
+                  >
+                    <Text style={styles.clearText}>
+                      Clear Filters
+                    </Text>
+                  </Pressable>
+                )}
+              </View>
+            }
+          />
+        )}
       </View>
     </SafeAreaView>
   );
@@ -400,6 +612,19 @@ const styles = StyleSheet.create({
     fontSize: 12,
   },
 
+  refreshButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingVertical: 6,
+  },
+
+  refreshText: {
+    color: COLORS.secondary,
+    fontSize: 13,
+    fontWeight: "600",
+  },
+
   emptyBox: {
     backgroundColor: COLORS.white,
     padding: 25,
@@ -412,6 +637,7 @@ const styles = StyleSheet.create({
     color: COLORS.primary,
     fontSize: 19,
     fontWeight: "bold",
+    textAlign: "center",
   },
 
   emptyText: {
@@ -432,5 +658,23 @@ const styles = StyleSheet.create({
     color: COLORS.secondary,
     fontSize: 14,
     fontWeight: "600",
+  },
+
+  centerBox: {
+    flex: 1,
+    justifyContent: "center",
+    alignItems: "center",
+    padding: 25,
+    gap: 15,
+  },
+
+  loadingText: {
+    color: COLORS.muted,
+    fontSize: 15,
+  },
+
+  retryButton: {
+    width: "100%",
+    maxWidth: 240,
   },
 });

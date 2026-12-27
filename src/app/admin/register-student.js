@@ -1,14 +1,15 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import {
-    Alert,
-    KeyboardAvoidingView,
-    Platform,
-    Pressable,
-    ScrollView,
-    StyleSheet,
-    Text,
-    View,
+  ActivityIndicator,
+  Alert,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
 } from "react-native";
 
 import { useRouter } from "expo-router";
@@ -16,10 +17,9 @@ import { SymbolView } from "expo-symbols";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { COLORS } from "../../constants/colors";
-import { students } from "../../data/students";
-import { users } from "../../data/users";
+import { useAuth } from "../../context/AuthContext";
+import { registerStudent } from "../../services/studentService";
 
-import CustomButton from "../../components/CustomButton";
 import CustomInput from "../../components/CustomInput";
 
 const departments = [
@@ -31,8 +31,59 @@ const departments = [
 
 const semesters = [1, 2, 3, 4, 5, 6, 7, 8];
 
+// Cross-platform alert
+
+function showAlert(title, message, onClose) {
+  if (Platform.OS === "web") {
+    window.alert(`${title}\n\n${message}`);
+    onClose?.();
+  } else {
+    Alert.alert(
+      title,
+      message,
+      [
+        {
+          text: "OK",
+          onPress: onClose,
+        },
+      ],
+      { cancelable: false }
+    );
+  }
+}
+
+// Cross-platform confirmation
+
+function confirmAction(title, message, onConfirm, onCancel) {
+  if (Platform.OS === "web") {
+    if (window.confirm(`${title}\n\n${message}`)) {
+      onConfirm();
+    } else {
+      onCancel?.();
+    }
+  } else {
+    Alert.alert(
+      title,
+      message,
+      [
+        {
+          text: "Cancel",
+          style: "cancel",
+          onPress: onCancel,
+        },
+        {
+          text: "Confirm",
+          onPress: onConfirm,
+        },
+      ],
+      { cancelable: false }
+    );
+  }
+}
+
 export default function RegisterStudent() {
   const router = useRouter();
+  const { user } = useAuth();
 
   const [name, setName] = useState("");
   const [rollNo, setRollNo] = useState("");
@@ -47,24 +98,154 @@ export default function RegisterStudent() {
   const [showPassword, setShowPassword] =
     useState(false);
 
+  const [isSubmitting, setIsSubmitting] =
+    useState(false);
+
+  const [error, setError] = useState("");
+
+  const submittingRef = useRef(false);
+  const confirmingRef = useRef(false);
+
+  const isAdmin =
+    user?.role === "admin" &&
+    user?.status === "Active";
+
+  const hasUnsavedChanges =
+    name !== "" ||
+    rollNo !== "" ||
+    email !== "" ||
+    department !== "" ||
+    semester !== null ||
+    password !== "" ||
+    confirmPassword !== "";
+
+  // Navigate back to students listing
+
+  function navigateBack() {
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace("/admin/students");
+    }
+  }
+
+  // Handle unsaved form data
+
+  function handleBack() {
+    if (
+      submittingRef.current ||
+      confirmingRef.current
+    ) {
+      return;
+    }
+
+    if (!hasUnsavedChanges) {
+      navigateBack();
+      return;
+    }
+
+    confirmingRef.current = true;
+
+    confirmAction(
+      "Discard Changes?",
+      "Student information has not been saved. Do you want to leave this screen?",
+      () => {
+        confirmingRef.current = false;
+        navigateBack();
+      },
+      () => {
+        confirmingRef.current = false;
+      }
+    );
+  }
+
+  // Clear registration form
+
+  function resetForm() {
+    setName("");
+    setRollNo("");
+    setEmail("");
+    setDepartment("");
+    setSemester(null);
+    setPassword("");
+    setConfirmPassword("");
+    setShowPassword(false);
+    setError("");
+  }
+
+  // Submit registration to backend
+
+  async function submitRegistration(studentData) {
+    if (submittingRef.current) {
+      return;
+    }
+
+    if (!isAdmin) {
+      showAlert(
+        "Access Denied",
+        "Only active administrators can register students."
+      );
+      return;
+    }
+
+    submittingRef.current = true;
+    setIsSubmitting(true);
+    setError("");
+    setShowPassword(false);
+
+    try {
+      const student = await registerStudent(studentData);
+
+      resetForm();
+
+      showAlert(
+        "Registration Successful",
+        `${student.name} has been registered successfully.\n\n` +
+          `Roll Number: ${student.rollNo}\n` +
+          `Email: ${student.email}\n\n` +
+          "The student can now log in using the registered credentials.",
+        () => {
+          router.replace("/admin/students");
+        }
+      );
+    } catch (registrationError) {
+      const message =
+        registrationError?.message ||
+        "Unable to register student. Please try again.";
+
+      setError(message);
+
+      showAlert(
+        "Registration Failed",
+        message
+      );
+    } finally {
+      submittingRef.current = false;
+      setIsSubmitting(false);
+    }
+  }
+
   // Registration validation
 
   function handleRegister() {
     if (
-      !name.trim() ||
-      !rollNo.trim() ||
-      !email.trim() ||
-      !department ||
-      !semester ||
-      !password.trim() ||
-      !confirmPassword.trim()
+      submittingRef.current ||
+      confirmingRef.current
     ) {
-      Alert.alert(
-        "Required Fields",
-        "Please complete all fields."
+      return;
+    }
+
+    if (!isAdmin) {
+      showAlert(
+        "Access Denied",
+        "Only active administrators can register students."
       );
       return;
     }
+
+    setError("");
+
+    const normalizedName = name.trim();
 
     const normalizedEmail =
       email.trim().toLowerCase();
@@ -72,51 +253,76 @@ export default function RegisterStudent() {
     const normalizedRollNo =
       rollNo.trim().toUpperCase();
 
+    // Required fields validation
+
+    if (
+      !normalizedName ||
+      !normalizedRollNo ||
+      !normalizedEmail ||
+      !department ||
+      !semester ||
+      !password.trim() ||
+      !confirmPassword.trim()
+    ) {
+      showAlert(
+        "Required Fields",
+        "Please complete all fields."
+      );
+      return;
+    }
+
+    // Field length validation
+
+    if (
+      normalizedName.length > 100 ||
+      normalizedRollNo.length > 30 ||
+      normalizedEmail.length > 254 ||
+      department.length > 100
+    ) {
+      showAlert(
+        "Invalid Information",
+        "One or more fields exceed the allowed length."
+      );
+      return;
+    }
+
+    // Email validation
+
     const emailPattern =
       /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
     if (!emailPattern.test(normalizedEmail)) {
-      Alert.alert(
+      showAlert(
         "Invalid Email",
         "Please enter a valid email address."
       );
       return;
     }
 
-    const existingRollNo = students.some(
-      (item) =>
-        item.rollNo.toUpperCase() ===
-        normalizedRollNo
-    );
+    // Department validation
 
-    if (existingRollNo) {
-      Alert.alert(
-        "Duplicate Roll Number",
-        "A student with this roll number already exists."
+    if (!departments.includes(department)) {
+      showAlert(
+        "Invalid Department",
+        "Please select a valid department."
       );
       return;
     }
 
-    const existingEmail =
-      students.some(
-        (item) =>
-          item.email.toLowerCase() === normalizedEmail
-      ) ||
-      users.some(
-        (item) =>
-          item.email.toLowerCase() === normalizedEmail
-      );
+    // Semester validation
 
-    if (existingEmail) {
-      Alert.alert(
-        "Duplicate Email",
-        "This email address is already registered."
+    if (!semesters.includes(semester)) {
+      showAlert(
+        "Invalid Semester",
+        "Please select a semester between 1 and 8."
       );
       return;
     }
+
+    // Password validation
 
     if (password.length < 8) {
-      Alert.alert(
+      showAlert(
         "Weak Password",
         "Password must contain at least 8 characters."
       );
@@ -124,42 +330,58 @@ export default function RegisterStudent() {
     }
 
     if (password !== confirmPassword) {
-      Alert.alert(
+      showAlert(
         "Password Mismatch",
         "Passwords do not match."
       );
       return;
     }
 
-    Alert.alert(
+    // Prepare validated student information
+
+    const studentData = {
+      name: normalizedName,
+      rollNo: normalizedRollNo,
+      email: normalizedEmail,
+      department,
+      semester,
+      password,
+    };
+
+    // Confirm before registration
+
+    confirmingRef.current = true;
+
+    confirmAction(
       "Confirm Registration",
-      `Name: ${name.trim()}\n` +
-        `Roll No: ${normalizedRollNo}\n` +
-        `Email: ${normalizedEmail}\n` +
-        `Department: ${department}\n` +
-        `Semester: ${semester}`,
-      [
-        {
-          text: "Cancel",
-          style: "cancel",
-        },
-        {
-          text: "Confirm",
-          onPress: () => {
-            Alert.alert(
-              "Registration Preview",
-              "Student information has been validated successfully. Account creation will be available after backend integration.",
-              [
-                {
-                  text: "OK",
-                  onPress: () => router.back(),
-                },
-              ]
-            );
-          },
-        },
-      ]
+      `Name: ${studentData.name}\n` +
+        `Roll No: ${studentData.rollNo}\n` +
+        `Email: ${studentData.email}\n` +
+        `Department: ${studentData.department}\n` +
+        `Semester: ${studentData.semester}\n\n` +
+        "Do you want to create this student account?",
+      () => {
+        confirmingRef.current = false;
+        submitRegistration(studentData);
+      },
+      () => {
+        confirmingRef.current = false;
+      }
     );
+  }
+
+  // Prevent form changes during registration
+
+  function updateField(setter, value) {
+    if (
+      submittingRef.current ||
+      confirmingRef.current
+    ) {
+      return;
+    }
+
+    setter(value);
+    setError("");
   }
 
   return (
@@ -169,7 +391,9 @@ export default function RegisterStudent() {
         behavior={
           Platform.OS === "ios"
             ? "padding"
-            : "height"
+            : Platform.OS === "android"
+              ? "height"
+              : undefined
         }
       >
         <ScrollView
@@ -181,8 +405,12 @@ export default function RegisterStudent() {
 
           <View style={styles.header}>
             <Pressable
-              style={styles.backButton}
-              onPress={() => router.back()}
+              style={[
+                styles.backButton,
+                isSubmitting && styles.disabledControl,
+              ]}
+              onPress={handleBack}
+              disabled={isSubmitting}
             >
               <SymbolView
                 name={{
@@ -209,7 +437,6 @@ export default function RegisterStudent() {
           </View>
 
           <View style={styles.content}>
-
             {/* Authorization Notice */}
 
             <View style={styles.infoBox}>
@@ -235,182 +462,291 @@ export default function RegisterStudent() {
               </View>
             </View>
 
-            {/* Personal Information */}
+            {!isAdmin ? (
+              <View style={styles.errorBox}>
+                <Text style={styles.errorTitle}>
+                  Access Denied
+                </Text>
 
-            <View style={styles.card}>
-              <Text style={styles.heading}>
-                Personal Information
-              </Text>
+                <Text style={styles.errorText}>
+                  Only active administrators can
+                  register student accounts.
+                </Text>
+              </View>
+            ) : (
+              <>
+                {/* Personal Information */}
 
-              <CustomInput
-                label="Full Name"
-                placeholder="Enter student full name"
-                value={name}
-                onChangeText={setName}
-              />
-
-              <CustomInput
-                label="Roll Number"
-                placeholder="Enter university roll number"
-                value={rollNo}
-                onChangeText={setRollNo}
-              />
-
-              <CustomInput
-                label="Email Address"
-                placeholder="Enter student email"
-                value={email}
-                onChangeText={setEmail}
-                keyboardType="email-address"
-              />
-            </View>
-
-            {/* Academic Information */}
-
-            <View style={styles.card}>
-              <Text style={styles.heading}>
-                Academic Information
-              </Text>
-
-              <Text style={styles.label}>
-                Department
-              </Text>
-
-              {departments.map((item) => (
-                <Pressable
-                  key={item}
+                <View
                   style={[
-                    styles.departmentOption,
-                    department === item &&
-                      styles.selectedDepartment,
+                    styles.card,
+                    isSubmitting && styles.disabledControl,
                   ]}
-                  onPress={() => setDepartment(item)}
+                  pointerEvents={
+                    isSubmitting ? "none" : "auto"
+                  }
                 >
-                  <View
-                    style={[
-                      styles.radio,
-                      department === item &&
-                        styles.selectedRadio,
-                    ]}
-                  >
-                    {department === item && (
-                      <View style={styles.radioInner} />
-                    )}
-                  </View>
-
-                  <Text
-                    style={[
-                      styles.departmentText,
-                      department === item &&
-                        styles.selectedDepartmentText,
-                    ]}
-                  >
-                    {item}
+                  <Text style={styles.heading}>
+                    Personal Information
                   </Text>
-                </Pressable>
-              ))}
 
-              <Text style={styles.label}>
-                Semester
-              </Text>
+                  <CustomInput
+                    label="Full Name"
+                    placeholder="Enter student full name"
+                    value={name}
+                    onChangeText={(value) =>
+                      updateField(setName, value)
+                    }
+                  />
 
-              <View style={styles.semesterGrid}>
-                {semesters.map((item) => (
-                  <Pressable
-                    key={item}
-                    style={[
-                      styles.semesterButton,
-                      semester === item &&
-                        styles.selectedSemester,
-                    ]}
-                    onPress={() => setSemester(item)}
-                  >
-                    <Text
+                  <CustomInput
+                    label="Roll Number"
+                    placeholder="Enter university roll number"
+                    value={rollNo}
+                    onChangeText={(value) =>
+                      updateField(setRollNo, value)
+                    }
+                  />
+
+                  <CustomInput
+                    label="Email Address"
+                    placeholder="Enter student email"
+                    value={email}
+                    onChangeText={(value) =>
+                      updateField(setEmail, value)
+                    }
+                    keyboardType="email-address"
+                  />
+                </View>
+
+                {/* Academic Information */}
+
+                <View
+                  style={[
+                    styles.card,
+                    isSubmitting && styles.disabledControl,
+                  ]}
+                >
+                  <Text style={styles.heading}>
+                    Academic Information
+                  </Text>
+
+                  <Text style={styles.label}>
+                    Department
+                  </Text>
+
+                  {departments.map((item) => (
+                    <Pressable
+                      key={item}
+                      disabled={isSubmitting}
                       style={[
-                        styles.semesterText,
-                        semester === item &&
-                          styles.selectedSemesterText,
+                        styles.departmentOption,
+                        department === item &&
+                          styles.selectedDepartment,
                       ]}
+                      onPress={() =>
+                        updateField(setDepartment, item)
+                      }
                     >
-                      {item}
+                      <View
+                        style={[
+                          styles.radio,
+                          department === item &&
+                            styles.selectedRadio,
+                        ]}
+                      >
+                        {department === item && (
+                          <View style={styles.radioInner} />
+                        )}
+                      </View>
+
+                      <Text
+                        style={[
+                          styles.departmentText,
+                          department === item &&
+                            styles.selectedDepartmentText,
+                        ]}
+                      >
+                        {item}
+                      </Text>
+                    </Pressable>
+                  ))}
+
+                  <Text style={styles.label}>
+                    Semester
+                  </Text>
+
+                  <View style={styles.semesterGrid}>
+                    {semesters.map((item) => (
+                      <Pressable
+                        key={item}
+                        disabled={isSubmitting}
+                        style={[
+                          styles.semesterButton,
+                          semester === item &&
+                            styles.selectedSemester,
+                        ]}
+                        onPress={() =>
+                          updateField(setSemester, item)
+                        }
+                      >
+                        <Text
+                          style={[
+                            styles.semesterText,
+                            semester === item &&
+                              styles.selectedSemesterText,
+                          ]}
+                        >
+                          {item}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                </View>
+
+                {/* Login Credentials */}
+
+                <View
+                  style={[
+                    styles.card,
+                    isSubmitting && styles.disabledControl,
+                  ]}
+                  pointerEvents={
+                    isSubmitting ? "none" : "auto"
+                  }
+                >
+                  <Text style={styles.heading}>
+                    Login Credentials
+                  </Text>
+
+                  <CustomInput
+                    label="Password"
+                    placeholder="Create temporary password"
+                    value={password}
+                    onChangeText={(value) =>
+                      updateField(setPassword, value)
+                    }
+                    secureTextEntry={!showPassword}
+                  />
+
+                  <CustomInput
+                    label="Confirm Password"
+                    placeholder="Re-enter password"
+                    value={confirmPassword}
+                    onChangeText={(value) =>
+                      updateField(setConfirmPassword, value)
+                    }
+                    secureTextEntry={!showPassword}
+                  />
+
+                  <Pressable
+                    style={styles.passwordToggle}
+                    disabled={isSubmitting}
+                    onPress={() =>
+                      setShowPassword(
+                        (previous) => !previous
+                      )
+                    }
+                  >
+                    <SymbolView
+                      name={
+                        showPassword
+                          ? {
+                              ios: "eye.slash",
+                              android: "visibility_off",
+                              web: "visibility_off",
+                            }
+                          : {
+                              ios: "eye",
+                              android: "visibility",
+                              web: "visibility",
+                            }
+                      }
+                      size={22}
+                      tintColor={COLORS.secondary}
+                    />
+
+                    <Text style={styles.toggleText}>
+                      {showPassword
+                        ? "Hide Passwords"
+                        : "Show Passwords"}
                     </Text>
                   </Pressable>
-                ))}
-              </View>
-            </View>
 
-            {/* Login Credentials */}
+                  <Text style={styles.passwordHint}>
+                    Password must contain at least
+                    8 characters.
+                  </Text>
+                </View>
 
-            <View style={styles.card}>
-              <Text style={styles.heading}>
-                Login Credentials
-              </Text>
+                {/* Backend Error Message */}
 
-              <CustomInput
-                label="Password"
-                placeholder="Create temporary password"
-                value={password}
-                onChangeText={setPassword}
-                secureTextEntry={!showPassword}
-              />
+                {error !== "" && (
+                  <View style={styles.errorBox}>
+                    <SymbolView
+                      name={{
+                        ios: "exclamationmark.circle",
+                        android: "error_outline",
+                        web: "error_outline",
+                      }}
+                      size={24}
+                      tintColor={COLORS.danger}
+                    />
 
-              <CustomInput
-                label="Confirm Password"
-                placeholder="Re-enter password"
-                value={confirmPassword}
-                onChangeText={setConfirmPassword}
-                secureTextEntry={!showPassword}
-              />
+                    <View style={styles.errorContent}>
+                      <Text style={styles.errorTitle}>
+                        Registration Failed
+                      </Text>
 
-              <Pressable
-                style={styles.passwordToggle}
-                onPress={() =>
-                  setShowPassword((previous) => !previous)
-                }
-              >
-                <SymbolView
-                  name={
-                    showPassword
-                      ? {
-                          ios: "eye.slash",
-                          android: "visibility_off",
-                          web: "visibility_off",
-                        }
-                      : {
-                          ios: "eye",
-                          android: "visibility",
-                          web: "visibility",
-                        }
-                  }
-                  size={22}
-                  tintColor={COLORS.secondary}
-                />
+                      <Text style={styles.errorText}>
+                        {error}
+                      </Text>
+                    </View>
+                  </View>
+                )}
 
-                <Text style={styles.toggleText}>
-                  {showPassword
-                    ? "Hide Passwords"
-                    : "Show Passwords"}
+                {/* Registration Button */}
+
+                <Pressable
+                  style={[
+                    styles.registerButton,
+                    isSubmitting &&
+                      styles.disabledButton,
+                  ]}
+                  onPress={handleRegister}
+                  disabled={isSubmitting}
+                >
+                  {isSubmitting ? (
+                    <>
+                      <ActivityIndicator
+                        size="small"
+                        color={COLORS.white}
+                      />
+
+                      <Text style={styles.registerButtonText}>
+                        Registering Student...
+                      </Text>
+                    </>
+                  ) : (
+                    <Text style={styles.registerButtonText}>
+                      Register Student
+                    </Text>
+                  )}
+                </Pressable>
+
+                {isSubmitting && (
+                  <Text style={styles.loadingText}>
+                    Creating the student account securely.
+                    Please wait.
+                  </Text>
+                )}
+
+                <Text style={styles.footer}>
+                  New accounts will be assigned the
+                  Student role and activated automatically.
                 </Text>
-              </Pressable>
-
-              <Text style={styles.passwordHint}>
-                Password must contain at least
-                8 characters.
-              </Text>
-            </View>
-
-            {/* Registration Button */}
-
-            <CustomButton
-              title="Register Student"
-              onPress={handleRegister}
-            />
-
-            <Text style={styles.footer}>
-              New accounts will be assigned the
-              Student role.
-            </Text>
-
+              </>
+            )}
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
@@ -606,6 +942,67 @@ const styles = StyleSheet.create({
     color: COLORS.muted,
     fontSize: 12,
     lineHeight: 19,
+  },
+
+  errorBox: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "flex-start",
+    backgroundColor: "#FEF2F2",
+    borderWidth: 1,
+    borderColor: "#FECACA",
+    padding: 14,
+    borderRadius: 10,
+    gap: 10,
+  },
+
+  errorContent: {
+    flex: 1,
+    gap: 5,
+  },
+
+  errorTitle: {
+    color: COLORS.danger,
+    fontSize: 15,
+    fontWeight: "bold",
+  },
+
+  errorText: {
+    color: COLORS.danger,
+    fontSize: 13,
+    lineHeight: 20,
+  },
+
+  registerButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: COLORS.secondary,
+    borderRadius: 10,
+    padding: 15,
+    gap: 10,
+  },
+
+  registerButtonText: {
+    color: COLORS.white,
+    fontSize: 16,
+    fontWeight: "bold",
+    textAlign: "center",
+  },
+
+  disabledButton: {
+    opacity: 0.7,
+  },
+
+  disabledControl: {
+    opacity: 0.6,
+  },
+
+  loadingText: {
+    color: COLORS.muted,
+    fontSize: 13,
+    textAlign: "center",
+    lineHeight: 20,
   },
 
   footer: {

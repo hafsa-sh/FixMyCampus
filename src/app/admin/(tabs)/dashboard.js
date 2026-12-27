@@ -1,4 +1,3 @@
-
 import { useCallback, useState } from "react";
 
 import {
@@ -17,6 +16,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { COLORS } from "../../../constants/colors";
 import { useAuth } from "../../../context/AuthContext";
+import useRealtime from "../../../hooks/useRealtime";
 import { getAllComplaints } from "../../../services/complaintService";
 
 import ComplaintCard from "../../../components/ComplaintCard";
@@ -27,28 +27,58 @@ export default function AdminDashboard() {
   const router = useRouter();
   const { user } = useAuth();
 
+  const isAdmin =
+    user?.role === "admin" &&
+    user?.status === "Active";
+
+  const [isFocused, setIsFocused] = useState(false);
+
   const [complaints, setComplaints] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
   const [reloadKey, setReloadKey] = useState(0);
 
+  // Track screen focus
+
+  useFocusEffect(
+    useCallback(() => {
+      setIsFocused(true);
+
+      return () => {
+        setIsFocused(false);
+      };
+    }, [])
+  );
+
+  // Realtime callback
+
+  const handleRealtimeChange = useCallback(() => {
+    setReloadKey((previous) => previous + 1);
+  }, []);
+
+  // Subscribe to complaint changes
+
+  useRealtime(
+    "complaints",
+    handleRealtimeChange,
+    isFocused && isAdmin && !!user?.id
+  );
+
+  // Load dashboard data
+
   useFocusEffect(
     useCallback(() => {
       let active = true;
 
       async function loadComplaints() {
-        setError("");
-
         try {
-          if (
-            !user?.id ||
-            user.role !== "admin" ||
-            user.status !== "Active"
-          ) {
+          if (!user?.id || !isAdmin) {
             if (active) {
               setComplaints([]);
-              setError("You are not authorized to access this dashboard.");
+              setError(
+                "You are not authorized to access this dashboard."
+              );
             }
 
             return;
@@ -58,6 +88,7 @@ export default function AdminDashboard() {
 
           if (active) {
             setComplaints(data);
+            setError("");
           }
         } catch (error) {
           if (active) {
@@ -85,16 +116,20 @@ export default function AdminDashboard() {
       };
     }, [
       user?.id,
-      user?.role,
-      user?.status,
+      isAdmin,
       reloadKey,
     ])
   );
 
+  // Retry failed request
+
   function handleRetry() {
     setLoading(true);
+    setError("");
     setReloadKey((previous) => previous + 1);
   }
+
+  // Manual refresh
 
   function handleRefresh() {
     if (loading || refreshing) {
@@ -104,6 +139,8 @@ export default function AdminDashboard() {
     setRefreshing(true);
     setReloadKey((previous) => previous + 1);
   }
+
+  // Dashboard statistics
 
   const total = complaints.length;
 
@@ -138,6 +175,8 @@ export default function AdminDashboard() {
           />
         }
       >
+        {/* Dashboard Header */}
+
         <View style={styles.header}>
           <Text style={styles.brand}>
             FixMyCampus • Admin
@@ -153,6 +192,8 @@ export default function AdminDashboard() {
         </View>
 
         <View style={styles.content}>
+          {/* Complaints Overview */}
+
           <View style={styles.sectionHeader}>
             <Text style={styles.heading}>
               Complaints Overview
@@ -230,6 +271,8 @@ export default function AdminDashboard() {
             </>
           )}
 
+          {/* Quick Actions */}
+
           <Text style={styles.heading}>
             Quick Actions
           </Text>
@@ -291,6 +334,8 @@ export default function AdminDashboard() {
               </Text>
             </Pressable>
           </View>
+
+          {/* Recent Complaints */}
 
           {!loading && !error && (
             <>

@@ -1,4 +1,3 @@
-
 import { useCallback, useState } from "react";
 
 import {
@@ -19,6 +18,7 @@ import ComplaintCard from "../../../components/ComplaintCard";
 import CustomButton from "../../../components/CustomButton";
 import { COLORS } from "../../../constants/colors";
 import { useAuth } from "../../../context/AuthContext";
+import useRealtime from "../../../hooks/useRealtime";
 import { getAllComplaints } from "../../../services/complaintService";
 
 const statuses = [
@@ -32,6 +32,12 @@ export default function ManageComplaints() {
   const router = useRouter();
   const { user } = useAuth();
 
+  const isAdmin =
+    user?.role === "admin" &&
+    user?.status === "Active";
+
+  const [isFocused, setIsFocused] = useState(false);
+
   const [complaints, setComplaints] = useState([]);
   const [search, setSearch] = useState("");
   const [selectedStatus, setSelectedStatus] = useState("All");
@@ -41,19 +47,41 @@ export default function ManageComplaints() {
   const [error, setError] = useState("");
   const [reloadKey, setReloadKey] = useState(0);
 
+  // Track screen focus
+
+  useFocusEffect(
+    useCallback(() => {
+      setIsFocused(true);
+
+      return () => {
+        setIsFocused(false);
+      };
+    }, [])
+  );
+
+  // Realtime callback
+
+  const handleRealtimeChange = useCallback(() => {
+    setReloadKey((previous) => previous + 1);
+  }, []);
+
+  // Subscribe to complaint changes
+
+  useRealtime(
+    "complaints",
+    handleRealtimeChange,
+    isFocused && isAdmin && !!user?.id
+  );
+
+  // Load complaints
+
   useFocusEffect(
     useCallback(() => {
       let active = true;
 
       async function loadComplaints() {
-        setError("");
-
         try {
-          if (
-            !user?.id ||
-            user.role !== "admin" ||
-            user.status !== "Active"
-          ) {
+          if (!user?.id || !isAdmin) {
             if (active) {
               setComplaints([]);
               setError(
@@ -68,6 +96,7 @@ export default function ManageComplaints() {
 
           if (active) {
             setComplaints(data);
+            setError("");
           }
         } catch (error) {
           if (active) {
@@ -95,16 +124,20 @@ export default function ManageComplaints() {
       };
     }, [
       user?.id,
-      user?.role,
-      user?.status,
+      isAdmin,
       reloadKey,
     ])
   );
 
+  // Retry failed request
+
   function handleRetry() {
     setLoading(true);
+    setError("");
     setReloadKey((previous) => previous + 1);
   }
+
+  // Manual refresh
 
   function handleRefresh() {
     if (loading || refreshing) {
@@ -115,10 +148,14 @@ export default function ManageComplaints() {
     setReloadKey((previous) => previous + 1);
   }
 
+  // Reset search and status filters
+
   function clearFilters() {
     setSearch("");
     setSelectedStatus("All");
   }
+
+  // Search and filter complaints
 
   const query = search.trim().toLowerCase();
 
@@ -146,6 +183,8 @@ export default function ManageComplaints() {
       style={styles.container}
       edges={["top", "left", "right"]}
     >
+      {/* Screen Header */}
+
       <View style={styles.header}>
         <Text style={styles.title}>
           Manage Complaints
@@ -157,6 +196,8 @@ export default function ManageComplaints() {
       </View>
 
       <View style={styles.content}>
+        {/* Search Bar */}
+
         <View style={styles.searchBox}>
           <SymbolView
             name={{
@@ -198,6 +239,8 @@ export default function ManageComplaints() {
           )}
         </View>
 
+        {/* Status Filters */}
+
         <View style={styles.filters}>
           {statuses.map((status) => (
             <Pressable
@@ -226,6 +269,8 @@ export default function ManageComplaints() {
           ))}
         </View>
 
+        {/* Complaints Section Header */}
+
         <View style={styles.sectionHeader}>
           <Text style={styles.heading}>
             {selectedStatus === "All"
@@ -245,6 +290,8 @@ export default function ManageComplaints() {
           </Pressable>
         </View>
 
+        {/* Result Count */}
+
         {!loading && !error && (
           <Text style={styles.resultCount}>
             {filteredComplaints.length}{" "}
@@ -254,6 +301,8 @@ export default function ManageComplaints() {
             found
           </Text>
         )}
+
+        {/* Loading, Error and Complaint List */}
 
         {loading ? (
           <View style={styles.emptyCard}>
