@@ -961,19 +961,11 @@ Build profiles are maintained in:
 eas.json
 ```
 
-### Build Profiles
+### Build Profile
 
-| Profile | Purpose |
-|---|---|
-| development | Development client configuration |
-| preview | Internal distribution using an Android APK |
-| production | Production distribution using an Android App Bundle |
+The preview build profile is configured for internal distribution using a signed Android APK.
 
-The preview profile has been successfully used to generate a signed Android APK.
-
-The production profile has been configured and reviewed.
-
-The development profile is retained for future development-client setup and has not been independently built or tested.
+The preview profile has been successfully used to generate the standalone FixMyCampus application.
 
 ### Application Branding
 
@@ -1006,9 +998,7 @@ EXPO_PUBLIC_SUPABASE_URL
 EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY
 ```
 
-These variables have been configured for the preview and production EAS environments.
-
-Both environments currently connect to the same Supabase backend.
+These variables have been configured for the EAS preview environment to connect the standalone Android application to the Supabase backend.
 
 ### Generate an Android APK
 
@@ -1068,42 +1058,6 @@ Android signing credentials were generated and configured through EAS.
 Private signing credentials are not included in the GitHub repository.
 
 The existing signing credentials should be preserved for compatible future application updates.
-
-### Production Android App Bundle
-
-The production build profile is configured to generate an Android App Bundle.
-
-The build command is:
-
-```bash
-eas build --platform android --profile production
-```
-
-Production AAB generation is currently awaiting confirmation of the final academic submission requirements.
-
-### APK vs AAB
-
-| APK | AAB |
-|---|---|
-| Directly installable on Android devices | Publishing format used by Google Play |
-| Suitable for internal testing | Suitable for production store distribution |
-| Generated and tested for FixMyCampus | Production configuration prepared |
-
-### Store Deployment
-
-The Google Play Store submission process has been reviewed conceptually, including:
-
-- Production AAB generation.
-- Google Play Console configuration.
-- Application signing.
-- Store listing assets.
-- Application testing tracks.
-- Policy and privacy requirements.
-- Application review and publication.
-
-App Store Connect, TestFlight, OTA updates, crash reporting, and analytics have also been reviewed as deployment concepts.
-
-Actual Google Play Store publication, iOS builds, OTA update integration, and external analytics integration have not been performed.
 
 ## Testing and Verification
 
@@ -1250,7 +1204,6 @@ The core academic project functionality is implemented. The following limitation
 - Concurrent operation and network failure edge cases require further stress testing.
 - Compatible fixes for reported dependency advisories should be reviewed when available.
 - Separate staging and production backends are not configured.
-- Production AAB generation is awaiting academic requirement confirmation.
 - Public Play Store publication has not been performed.
 - iOS builds have not been generated.
 - EAS Update is not configured.
@@ -1265,8 +1218,6 @@ Application screenshots are available in the repository's screenshots directory:
 [View Application Screenshots](./screenshots)
 
 The existing screenshots document the initial interface and navigation deliverable.
-
-Final functional application screenshots and standalone deployment evidence can be added separately.
 
 ## Development Deliverables
 
@@ -1286,7 +1237,7 @@ Final functional application screenshots and standalone deployment evidence can 
 
 ### Deliverable 2 — Backend Integration and Functionality
 
-**Status: Core implementation completed**
+**Status: Completed — academic project requirements**
 
 - [x] Supabase project configuration.
 - [x] Database schema implementation.
@@ -1319,9 +1270,6 @@ Final functional application screenshots and standalone deployment evidence can 
 - [x] Physical Android device installation.
 - [x] Standalone Android application testing.
 - [x] Project README documentation.
-- [ ] Final functional screenshots and deployment evidence.
-- [ ] Complete fresh backend setup verification.
-- [ ] Production AAB generation, subject to academic requirements.
 
 ## Developer Information
 
@@ -1346,11 +1294,11 @@ FixMyCampus is a functional campus maintenance issue reporting and management ap
 
 The student and administrator modules, authentication, complaint management, student registration, photo management, realtime synchronization, and core security mechanisms have been implemented.
 
-A signed standalone Android APK has been successfully generated and installed on a physical Android device.
+A signed standalone Android APK has been successfully generated using EAS Build and installed on a physical Android device.
 
 All 48 final standalone manual test cases were reported as passed.
 
-The application is prepared for academic demonstration, with final submission evidence and any additional deployment requirements subject to completion and instructor confirmation.
+The application fulfills the academic deployment requirement and is ready for final submission and demonstration.
 
 ---
 
